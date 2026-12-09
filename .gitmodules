@@ -1,0 +1,4 @@
+[submodule "stemhub"]
+	path = stemhub
+	url = https://github.com/stemhub-org/Stemhub.git
+	branch = 344-desktop-app-support
