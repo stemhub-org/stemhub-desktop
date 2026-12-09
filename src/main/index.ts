@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, net, protocol, shell } from "electron";
-import { APP_ORIGIN, APP_SCHEME, browserUrl, rendererFile } from "./routes";
+import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, rendererFile } from "./routes";
 
 const SITE_URL = process.env.STEMHUB_SITE_URL ?? "https://stemhub.fr";
 // set by electron-vite while developing: the renderer comes from its dev server
@@ -49,7 +49,14 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-    protocol.handle(APP_SCHEME, (request) => net.fetch(pathToFileURL(rendererFile(request.url, RENDERER_DIR)).toString()));
+    protocol.handle(APP_SCHEME, async (request) => {
+        const file = rendererFile(request.url, RENDERER_DIR);
+        const response = await net.fetch(pathToFileURL(file).toString());
+        if (!file.endsWith(".html")) return response;
+        const headers = new Headers(response.headers);
+        headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+        return new Response(response.body, { status: response.status, headers });
+    });
     createWindow();
 
     // macOS: clicking the Dock icon with no window open opens one

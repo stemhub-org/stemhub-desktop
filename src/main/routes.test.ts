@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { APP_ORIGIN, browserUrl, rendererFile } from "./routes";
+import { APP_ORIGIN, browserUrl, CONTENT_SECURITY_POLICY, rendererFile } from "./routes";
 
 const ROOT = join("/opt", "stemhub", "renderer");
 const SITE = "https://stemhub.fr";
@@ -41,5 +41,14 @@ describe("browserUrl", () => {
         expect(browserUrl("file:///etc/passwd", APP_ORIGIN, SITE)).toBeNull();
         expect(browserUrl("javascript:alert(1)", APP_ORIGIN, SITE)).toBeNull();
         expect(browserUrl("not a url", APP_ORIGIN, SITE)).toBeNull();
+    });
+});
+
+describe("CONTENT_SECURITY_POLICY", () => {
+    it("runs no code but the app's own, and talks only to the API", () => {
+        expect(CONTENT_SECURITY_POLICY).toContain("script-src 'self';");
+        expect(CONTENT_SECURITY_POLICY).not.toMatch(/script-src[^;]*unsafe/);
+        expect(CONTENT_SECURITY_POLICY).toContain("connect-src 'self' https: http://localhost:*");
+        expect(CONTENT_SECURITY_POLICY).toContain("object-src 'none'");
     });
 });
