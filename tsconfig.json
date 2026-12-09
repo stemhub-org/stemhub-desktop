@@ -16,7 +16,7 @@
       "@/*": ["../frontend/*"],
       "next/link": ["./src/renderer/next/link.tsx"],
       "next/navigation": ["./src/renderer/next/navigation.ts"],
-      "*": ["./node_modules/*", "./node_modules/@types/*"]
+      "*": ["./node_modules/@types/*", "./node_modules/*"]
     }
   },
   "include": ["src", "*.ts", "*.mts"],
