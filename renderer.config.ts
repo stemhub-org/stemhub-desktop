@@ -2,7 +2,7 @@
 // (electron.vite.config.ts) and the tests (vitest.config.mts).
 import { resolve } from "node:path";
 
-export const FRONTEND_DIR = resolve(__dirname, "../frontend");
+export const FRONTEND_DIR = resolve(__dirname, "stemhub/frontend");
 
 /**
  * `@/…` is the frontend's own alias, so its files import each other unchanged.

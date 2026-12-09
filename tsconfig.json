@@ -13,7 +13,7 @@
     "isolatedModules": true,
     "types": ["node", "vite/client"],
     "paths": {
-      "@/*": ["../frontend/*"],
+      "@/*": ["./stemhub/frontend/*"],
       "next/link": ["./src/renderer/next/link.tsx"],
       "next/navigation": ["./src/renderer/next/navigation.ts"],
       "*": ["./node_modules/@types/*", "./node_modules/*"]
