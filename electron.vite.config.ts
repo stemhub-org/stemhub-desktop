@@ -13,8 +13,8 @@ export default defineConfig({
         plugins: [react(), tailwindcss()],
         resolve: { alias: rendererAliases, dedupe: rendererDedupe },
         define: rendererDefine(process.env),
-        // the pages live in ../frontend
-        server: { fs: { allow: [resolve(__dirname, "..")] } },
+        // the backend allows this origin (CORS, backend/src/stemhub/main.py); the pages live in ../frontend
+        server: { port: 5173, strictPort: true, fs: { allow: [resolve(__dirname, "..")] } },
         build: {
             outDir: resolve(__dirname, "out/renderer"),
             rollupOptions: { input: resolve(__dirname, "src/renderer/index.html") },
