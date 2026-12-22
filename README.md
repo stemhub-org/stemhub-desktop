@@ -34,9 +34,9 @@ Settings, read when the app is built or started:
 
 ## How the pages are shared with the web
 
-The app does not copy the web app's pages. The [Stemhub](https://github.com/stemhub-org/Stemhub) repository is a submodule in `stemhub/`, and the renderer imports the pages from `stemhub/frontend/app` with the frontend's `@/` alias (`renderer.config.ts`). A fix to a page shows up on the website and, once the submodule is updated, in the app.
+The app does not copy the web app's pages. The [Stemhub](https://github.com/stemhub-org/Stemhub) repository is a submodule in `stemhub/`, and the renderer imports the pages from `stemhub/frontend/app` with the frontend's `@/` alias (`renderer.config.ts`). A fix to a page shows up on the website and, once the submodule is updated, in the app. The tests read the save format's examples from it too (`stemhub/backend/contracts/`).
 
-To follow the web app:
+To follow Stemhub:
 
 ```bash
 cd stemhub
@@ -44,6 +44,8 @@ git fetch && git checkout <commit or branch>
 cd ..
 git add stemhub && git commit
 ```
+
+Push the Stemhub commit first: nobody else could get it otherwise.
 
 - **Next.js is not in the app.** `next/link` and `next/navigation` are replaced by adapters on React Router (`src/renderer/next/`), so `Link`, `useRouter`, `usePathname` and `useSearchParams` work as in Next.js.
 - **Same paths as the website.** `src/renderer/routes.tsx` puts each page and its layout on its web path (`/dashboard`, `/projects?id=…`). The landing redirects to the dashboard; beta, terms and privacy open in the browser.
