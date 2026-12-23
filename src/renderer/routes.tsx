@@ -25,7 +25,9 @@ import { WindowFrame } from "./frame/WindowFrame";
 import { LocalHome } from "./local/LocalHome";
 import { LocalSettings } from "./local/LocalSettings";
 import { LocalProject } from "./local/project/LocalProject";
-import { HOMES } from "./modes";
+import { HOMES, SETUP_PATHS } from "./modes";
+import { Setup } from "./setup/Setup";
+import { SetupGate } from "./setup/SetupGate";
 import { WebOnlyPage } from "./WebOnlyPage";
 
 /** The pages only the website has; they open in the browser. */
@@ -63,7 +65,7 @@ function MovedTo({ pathname }: { pathname: string }) {
     return <Navigate to={pathname + search} replace />;
 }
 
-const Local = withLayout(TermsGate);
+const Local = withLayout(({ children }) => <TermsGate><SetupGate>{children}</SetupGate></TermsGate>);
 const Dashboard = withLayout(DashboardLayout);
 const Projects = withLayout(ProjectsLayout);
 const Admin = withLayout(AdminLayout);
@@ -74,7 +76,13 @@ export const routes: RouteObject[] = [
         children: [
             // the website's home is the landing page; the app opens on this computer's projects
             { path: "/", element: <Navigate to={HOMES.local} replace /> },
-            { path: HOMES.local, element: <Local />, children: [{ index: true, element: <LocalHome /> }, { path: "projects/:projectId", element: <LocalProject /> }, { path: "settings", element: <LocalSettings /> }] },
+            { path: HOMES.local, element: <Local />, children: [
+                { index: true, element: <LocalHome /> },
+                { path: "projects/:projectId", element: <LocalProject /> },
+                { path: "settings", element: <LocalSettings /> },
+                // one route, or what was ticked would be lost between the two steps
+                { path: `${SETUP_PATHS.projects}/:step?`, element: <Setup /> },
+            ] },
             { path: "/login", element: <LoginPage /> },
             { path: "/register", element: <RegisterPage /> },
             {

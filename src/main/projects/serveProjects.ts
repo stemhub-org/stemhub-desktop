@@ -1,6 +1,6 @@
 // The Local pages' side in the app core: only the app's own pages can ask.
 import { z } from "zod";
-import { branchNameFrom, MAX_BRANCH_NAME_LENGTH, PROJECTS_CHANNELS, type ProjectAction, type RestoreThen } from "../../shared/projects";
+import { branchNameFrom, MAX_BRANCH_NAME_LENGTH, MAX_FOUND, PROJECTS_CHANNELS, type ProjectAction, type RestoreThen } from "../../shared/projects";
 import { MAX_MESSAGE_LENGTH } from "../../shared/saveBox";
 import { isAppUrl } from "../routes";
 import type { Dialogs, LocalProjects } from "./localProjects";
@@ -29,9 +29,10 @@ const actionSchema: z.ZodType<ProjectAction> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("new_project"), file, unsent: z.int().nonnegative() }),
     z.object({ type: z.enum(["approve", "retry", "discard"]), versionId }),
     z.object({ type: z.literal("answer"), file, projectId: projectId.nullable() }),
-    z.object({ type: z.literal("locate"), file }),
+    z.object({ type: z.enum(["dismiss", "locate"]), file }),
+    z.object({ type: z.literal("send_files"), files: z.array(file).max(MAX_FOUND) }),
     z.object({ type: z.literal("add_folder") }),
-    z.object({ type: z.literal("remove_folder"), path: z.string().min(1) }),
+    z.object({ type: z.enum(["follow_folder", "remove_folder"]), path: z.string().min(1) }),
 ]);
 
 interface ProjectsEvent {
@@ -47,7 +48,7 @@ interface Options {
     /** Sends to the app's window. */
     send(channel: string): void;
     /** null while the app core isn't open. */
-    projects: () => Pick<LocalProjects, "read" | "refresh" | "act" | "planRestore"> | null;
+    projects: () => Pick<LocalProjects, "read" | "refresh" | "act" | "planRestore" | "found"> | null;
     dialogs: Dialogs;
     /** Opens a file with the application the computer has for it: an error message, or "". */
     openPath: (file: string) => Promise<string>;
@@ -78,6 +79,7 @@ export function serveProjects({ ipc, appOrigin, send, projects, dialogs, openPat
         if (!fromApp(event) || !version.success || core === null) return { problem: "StemHub can't do this now." };
         return core.planRestore(version.data);
     });
+    ipc.handle(PROJECTS_CHANNELS.found, (event) => (fromApp(event) ? (projects()?.found() ?? null) : null));
     return {
         changed() {
             timer ??= setTimeout(() => {

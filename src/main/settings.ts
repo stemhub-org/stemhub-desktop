@@ -8,25 +8,49 @@ import type { OpenAtLogin } from "./menu";
 import { isAppUrl } from "./routes";
 
 const afterSaveSchema = z.enum(AFTER_SAVE);
-const recordSchema = z.object({ format: z.literal(1), after_save: afterSaveSchema });
-const changeSchema: z.ZodType<SettingsChange> = z.union([z.strictObject({ afterSave: afterSaveSchema }), z.strictObject({ opensAtLogin: z.boolean() })]);
+const recordSchema = z.object({ format: z.literal(1), after_save: afterSaveSchema, set_up: z.boolean().default(false), box_known: z.boolean().default(false) });
+const changeSchema: z.ZodType<SettingsChange> = z.union([
+    z.strictObject({ afterSave: afterSaveSchema }),
+    z.strictObject({ opensAtLogin: z.boolean() }),
+    z.strictObject({ isSetUp: z.literal(true) }),
+]);
+
+interface Kept {
+    afterSave: AfterSave;
+    /** The user went through the first launch. */
+    isSetUp: boolean;
+    /** The corner box was shown once. */
+    isBoxKnown: boolean;
+}
 
 export class Preferences {
-    private current: AfterSave;
+    private current: Kept;
 
     constructor(private readonly file: string) {
         this.current = read(file);
     }
 
     get afterSave(): AfterSave {
-        return this.current;
+        return this.current.afterSave;
     }
 
-    set(afterSave: AfterSave): void {
-        this.current = afterSave;
+    get isSetUp(): boolean {
+        return this.current.isSetUp;
+    }
+
+    /** true once: the user is told how the box works. */
+    isFirstBox(): boolean {
+        if (this.current.isBoxKnown) return false;
+        this.change({ isBoxKnown: true });
+        return true;
+    }
+
+    change(change: Partial<Kept>): void {
+        this.current = { ...this.current, ...change };
+        const { afterSave, isSetUp, isBoxKnown } = this.current;
         try {
             mkdirSync(dirname(this.file), { recursive: true });
-            writeFileSync(`${this.file}.part`, JSON.stringify({ format: 1, after_save: afterSave }), { mode: 0o600 });
+            writeFileSync(`${this.file}.part`, JSON.stringify({ format: 1, after_save: afterSave, set_up: isSetUp, box_known: isBoxKnown }), { mode: 0o600 });
             renameSync(`${this.file}.part`, this.file);
         } catch (error) {
             // Kept until the app quits.
@@ -35,12 +59,13 @@ export class Preferences {
     }
 }
 
-function read(file: string): AfterSave {
+function read(file: string): Kept {
     try {
-        return recordSchema.parse(JSON.parse(readFileSync(file, "utf8"))).after_save;
+        const { after_save, set_up, box_known } = recordSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+        return { afterSave: after_save, isSetUp: set_up, isBoxKnown: box_known };
     } catch (error) {
         if (codeOf(error) !== "ENOENT") console.error("Couldn't read the settings:", error);
-        return "box";
+        return { afterSave: "box", isSetUp: false, isBoxKnown: false };
     }
 }
 
@@ -59,6 +84,8 @@ interface Options {
     preferences: Preferences;
     login: Pick<OpenAtLogin, "isOn" | "set">;
     appVersion: string;
+    /** The user has just gone through the first launch. */
+    onSetUp: () => void;
 }
 
 export interface ServedSettings {
@@ -67,17 +94,18 @@ export interface ServedSettings {
 }
 
 /** Opens them to the app's own pages. */
-export function serveSettings({ ipc, appOrigin, send, preferences, login, appVersion }: Options): ServedSettings {
+export function serveSettings({ ipc, appOrigin, send, preferences, login, appVersion, onSetUp }: Options): ServedSettings {
     const fromApp = ({ senderFrame }: SettingsEvent) => senderFrame !== null && isAppUrl(senderFrame.url, appOrigin);
-    const settings = (): AppSettings => ({ afterSave: preferences.afterSave, opensAtLogin: login.isOn(), appVersion });
+    const settings = (): AppSettings => ({ afterSave: preferences.afterSave, opensAtLogin: login.isOn(), isSetUp: preferences.isSetUp, appVersion });
     const refresh = () => send(SETTINGS_CHANNELS.changed, settings());
 
     ipc.handle(SETTINGS_CHANNELS.read, (event) => (fromApp(event) ? settings() : null));
     ipc.on(SETTINGS_CHANNELS.change, (event, value) => {
         const change = changeSchema.safeParse(value);
         if (!fromApp(event) || !change.success) return;
-        if ("afterSave" in change.data) preferences.set(change.data.afterSave);
-        else login.set(change.data.opensAtLogin);
+        if ("opensAtLogin" in change.data) login.set(change.data.opensAtLogin);
+        else preferences.change(change.data);
+        if ("isSetUp" in change.data) onSetUp();
         refresh();
     });
     return { refresh };

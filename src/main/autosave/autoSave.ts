@@ -1,16 +1,19 @@
 // Makes a version of each save the DAW does. A file the app doesn't know is
 // matched with its project first; when that isn't sure, it waits for the user.
 import { stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ApiClient } from "../api/client";
-import { ApiError } from "../api/errors";
+import { ApiError, signedOutError } from "../api/errors";
 import type { Project } from "../api/schemas";
 import { codeOf, sha256OfFile } from "../files/disk";
+import { driveName, driveOf } from "../files/drives";
 import { pathKey } from "../files/manifest";
 import { SaveError, type Prepared, type SaveQueue } from "../saves";
 import { isFollowed, type WorkingCopies, type WorkingCopy } from "../workingCopies";
 import { copyFor, mainOf, matchHere, matchOnline, projectNameFor, type Candidate } from "./match";
 import type { SeenMark } from "./seenMark";
+import type { WantedFile, WantedFiles } from "./wantedFiles";
 
 const RETRY_MS = 60_000;
 /** The app is only told of a save once it is written: the mark stays behind. */
@@ -25,9 +28,10 @@ export interface AutoSaveOptions {
     /** The id of the user signed in, or null when it isn't known. */
     knownAccount: () => string | null;
     seen: SeenMark;
+    wanted: WantedFiles;
     /** Whether new projects saved there go on StemHub. Elsewhere, only the known ones do. */
     isWatched: (file: string) => boolean;
-    /** false while the app is still learning of known projects (the plugin's). Then `wake`. */
+    /** false while the app is still learning of known projects (the plugin's), or the user choosing the folders. Then `wake`. */
     isReady?: () => boolean;
     retryMs?: number;
     onChange?: () => void;
@@ -59,6 +63,8 @@ interface Item extends PendingFile {
     isDue: boolean;
     /** The account of the user who said it is a new project. */
     newFor: string | null;
+    /** The account of the user who asked to have it on StemHub, whenever it was saved. */
+    wantedBy: string | null;
     /** Made for it already, by a try that was cut. */
     project: Project | null;
 }
@@ -71,6 +77,8 @@ type Linked = { newProject: Project | null };
  */
 export const isCheckedAtStart = (copy: WorkingCopy | null): boolean => copy !== null && copy.sha256 !== null;
 
+const isMissing = (path: string): Promise<boolean> => stat(path).then(() => false, (error: unknown) => codeOf(error) === "ENOENT");
+
 const concernsEveryFile = (error: unknown) => error instanceof ApiError && (error.kind === "network" || error.kind === "signed_out");
 
 export class AutoSave {
@@ -81,6 +89,8 @@ export class AutoSave {
     private readonly startedAt = Date.now();
     private matching: Promise<void> | null = null;
     private isClosed = false;
+    /** How many times everything was to be tried again. */
+    private wakeCount = 0;
     /** In milliseconds, or null. */
     private pauseEnd: number | null = null;
     private pauseTimer: NodeJS.Timeout | undefined;
@@ -89,7 +99,14 @@ export class AutoSave {
     constructor(private readonly options: AutoSaveOptions) {}
 
     list(): readonly PendingFile[] {
-        return [...this.items.values()].map(({ file, state, candidates, problem, askedFor }) => ({ file, state, candidates, problem, askedFor }));
+        return [...this.items.values()].filter((item) => !this.isWantedByOther(item)).map(({ file, state, candidates, problem, askedFor }) => ({ file, state, candidates, problem, askedFor }));
+    }
+
+    /** Whether another user of this computer asked to have it on StemHub, or is asked about it. */
+    isOthers(file: string): boolean {
+        const account = this.options.knownAccount();
+        const askedFor = this.items.get(pathKey(file))?.askedFor ?? account;
+        return askedFor !== account || this.options.wanted.isOthers(file, account);
     }
 
     /** The DAW saved this file, at `savedAt` (milliseconds). */
@@ -97,10 +114,33 @@ export class AutoSave {
         const item = this.items.get(pathKey(file));
         // The answer to its question will save it as it is then.
         if (item && this.isAsked(item)) return;
-        this.put(file, { state: "waiting", candidates: [], askedFor: null, savedAt, isDue: true });
+        this.put(file, { state: "waiting", candidates: [], askedFor: null, savedAt, isDue: true, ...(item && this.isWantedByOther(item) && { wantedBy: null }) });
         // Those that failed go first: the network may be back, and this file may follow one of them.
         for (const other of this.items.values()) if (other.state === "waiting" && other.problem !== null) this.put(other.file, { isDue: true });
         this.start();
+    }
+
+    /** The user wants these files on StemHub, though they were saved before it was there. */
+    async send(files: readonly Omit<WantedFile, "account">[]): Promise<void> {
+        const account = this.options.knownAccount();
+        if (account === null) throw signedOutError();
+        await this.options.wanted.add(files, account);
+        for (const { file, savedAt } of files) this.put(file, { state: "waiting", candidates: [], askedFor: null, savedAt, isDue: true, wantedBy: account });
+        this.start();
+    }
+
+    /** The user leaves the question about this file for later: its next save. */
+    dismiss(file: string): void {
+        const item = this.items.get(pathKey(file));
+        if (item && this.isAsked(item)) this.forget(file);
+    }
+
+    /** Asks no more about the files that aren't there now. One whose folder is gone too may be on a drive that comes back. */
+    async dropGone(): Promise<void> {
+        for (const { file, state } of [...this.items.values()]) {
+            if (state !== "unsure" || !(await isMissing(file)) || (await isMissing(dirname(file)))) continue;
+            if (this.items.get(pathKey(file))?.state === "unsure") this.forget(file);
+        }
     }
 
     /** The user says which project an unsure file belongs to: one of its candidates, or a new one (null). */
@@ -141,6 +181,12 @@ export class AutoSave {
     wake(): void {
         // The timer doesn't count the time the computer sleeps.
         this.timePause();
+        this.wakeCount += 1;
+        const user = this.options.knownAccount();
+        for (const { file, savedAt, account } of this.options.wanted.list()) {
+            // One noticed already keeps the date of its last save.
+            if (account === user) this.put(file, { wantedBy: account, ...(!this.items.has(pathKey(file)) && { savedAt }) });
+        }
         for (const item of this.items.values()) {
             if (!this.isAsked(item)) this.put(item.file, { state: "waiting", candidates: [], isDue: true, askedFor: null });
         }
@@ -182,11 +228,16 @@ export class AutoSave {
         return item.state === "unsure" && item.askedFor === this.options.knownAccount() && !this.isKnown(item);
     }
 
+    private isWantedByOther({ wantedBy }: Item): boolean {
+        return wantedBy !== null && wantedBy !== this.options.knownAccount();
+    }
+
     /** One at a time, in the order of the saves: "Song_2" needs to know what became of "Song". */
     private async matchAll(): Promise<void> {
         for (let item = this.due()[0]; item && !this.isClosed && this.pausedUntil === null; item = this.due()[0]) {
             await Promise.all(this.saving);
             this.put(item.file, { isDue: false });
+            const wakeCount = this.wakeCount;
             try {
                 const linked = this.isKnown(item) ? { newProject: null } : await this.link(item);
                 // Paused while it was looked for: it waits like the others.
@@ -194,23 +245,28 @@ export class AutoSave {
                 else if (linked) await this.save(item.file, linked);
             } catch (error) {
                 await this.afterFailure(item.file, error);
-                if (concernsEveryFile(error)) await this.waitTogether(error);
+                if (concernsEveryFile(error)) await this.waitTogether(error, wakeCount);
             }
         }
     }
 
     /** The files after one that couldn't reach the server: going on without it would put them out of order. */
-    private async waitTogether(error: unknown): Promise<void> {
+    private async waitTogether(error: unknown, wakeCount: number): Promise<void> {
         for (const { file } of this.due()) {
+            // Everything is to be tried again since.
+            if (this.wakeCount !== wakeCount) return;
             this.put(file, { isDue: false });
             await this.afterFailure(file, error);
         }
     }
 
     /** Records which project the file belongs to. null: it isn't sure, or the file isn't for StemHub. */
-    private async link({ file, savedAt, newFor }: Item): Promise<Linked | null> {
+    private async link({ file, savedAt, newFor, wantedBy }: Item): Promise<Linked | null> {
         const { workingCopies, signedIn, knownAccount, isWatched, isReady } = this.options;
-        if (isReady?.() === false) throw new ApiError("network", "Looking for the projects saved with the StemHub plugin.", { retryable: true });
+        const isTheirs = (id: string) => wantedBy !== null && wantedBy !== id;
+        const account = knownAccount();
+        if (account !== null && isTheirs(account)) return this.leave(file);
+        if (isReady?.() === false) throw new ApiError("network", "StemHub is still getting ready.", { retryable: true });
         const unknown = { file, sha256: await sha256OfFile(file) };
         // A file never goes on with another user's project.
         const copiesOf = (id: string) => workingCopies.list().filter(({ account }) => account === id);
@@ -218,10 +274,10 @@ export class AutoSave {
             await workingCopies.set(copy);
             return { newProject: null };
         };
-        const account = knownAccount();
         const here = account === null || newFor === account ? null : matchHere(unknown, copiesOf(account));
         if (here) return known(here);
         const user = await signedIn();
+        if (isTheirs(user.account)) return this.leave(file);
         // The server has just told whose session it is.
         const isNew = newFor === user.account;
         const late = isNew || user.account === account ? null : matchHere(unknown, copiesOf(user.account));
@@ -230,9 +286,9 @@ export class AutoSave {
             const match = await matchOnline(unknown, copiesOf(user.account), user, this.claimed());
             if (match.kind === "sure") return known(match.copy);
             const candidates = match.kind === "unsure" ? match.candidates : [];
-            if (candidates.length === 0 && !isWatched(file)) return this.forget(file);
+            if (candidates.length === 0 && wantedBy === null && !isWatched(file)) return this.forget(file);
             // Saved while the app was closed, maybe long ago: not sent as a new project without asking.
-            if (candidates.length > 0 || savedAt < this.startedAt) return this.ask(file, candidates, user.account);
+            if (candidates.length > 0 || (wantedBy === null && savedAt < this.startedAt)) return this.ask(file, candidates, user.account);
         }
         return this.isClosed ? null : this.newProject(file, user);
     }
@@ -254,6 +310,13 @@ export class AutoSave {
     }
 
     private forget(file: string): null {
+        // What another user asked for stays, unless it is someone's project by now.
+        void this.options.wanted.remove(file, this.isKnown({ file }) ? null : this.options.knownAccount());
+        return this.leave(file);
+    }
+
+    /** Until its user is back, if someone else wanted it. */
+    private leave(file: string): null {
         this.items.delete(pathKey(file));
         this.notify();
         return null;
@@ -286,10 +349,12 @@ export class AutoSave {
         if (!this.items.get(pathKey(file))?.isDue) this.forget(file);
     }
 
-    private async afterFailure(file: string, error: unknown): Promise<void> {
-        const isGone = await stat(file).then(() => false, (cause: unknown) => codeOf(cause) === "ENOENT");
+    private async afterFailure(file: string, cause: unknown): Promise<void> {
+        const isGone = await isMissing(file);
+        const isUnplugged = isGone && this.itemOf(file).wantedBy !== null && (await isMissing(driveOf(file)));
         // Renamed or deleted: under its new name, it is another file.
-        if (isGone) return void this.forget(file);
+        if (isGone && !isUnplugged) return void this.forget(file);
+        const error = isUnplugged ? new SaveError("project_unreadable", `Its drive "${driveName(file) ?? ""}" isn't plugged in.`) : cause;
         const isExpected = error instanceof ApiError || error instanceof SaveError;
         if (!isExpected) console.error(`Couldn't save ${file}:`, error);
         const problem = isExpected ? error.message : "Something went wrong while saving this project.";
@@ -308,7 +373,7 @@ export class AutoSave {
     }
 
     private itemOf(file: string): Item {
-        return this.items.get(pathKey(file)) ?? { file, state: "waiting", candidates: [], problem: null, askedFor: null, savedAt: Date.now(), isDue: false, newFor: null, project: null };
+        return this.items.get(pathKey(file)) ?? { file, state: "waiting", candidates: [], problem: null, askedFor: null, savedAt: Date.now(), isDue: false, newFor: null, wantedBy: null, project: null };
     }
 
     private put(file: string, change: Partial<Item>): void {

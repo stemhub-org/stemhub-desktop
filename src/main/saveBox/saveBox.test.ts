@@ -19,6 +19,7 @@ let core: { nameOf: ReturnType<typeof vi.fn<(save: Save) => Promise<VersionName>
 let opened: { window: { [K in keyof PanelWindow]: ReturnType<typeof vi.fn> } }[];
 let box: SaveBox;
 let afterSave: AfterSave;
+let isFirst: boolean;
 const ask = (channel: string, ...args: unknown[]) => listeners.get(channel)!({ senderFrame: { url: PAGE } }, ...args);
 const shown = () => ask(SAVE_BOX_CHANNELS.read);
 
@@ -32,8 +33,9 @@ beforeEach(() => {
         opened.push({ window });
         return window;
     };
-    box = serveSaveBox({ ipc: { handle: register, on: register }, appOrigin: APP, openWindow, core, afterSave: () => afterSave });
+    box = serveSaveBox({ ipc: { handle: register, on: register }, appOrigin: APP, openWindow, core, afterSave: () => afterSave, isFirst: () => isFirst });
     afterSave = "box";
+    isFirst = false;
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -44,6 +46,16 @@ describe("the corner box", () => {
         expect(shown()).toEqual({ versionId: "a", projectName: "Night Drive", number: null, ownBranch: null, message: null, asked: null });
         await vi.waitFor(() => expect(shown()).toMatchObject({ projectName: "Night Drive (final)", number: 16 }));
         expect(opened[0]!.window.send).toHaveBeenLastCalledWith(SAVE_BOX_CHANNELS.show, shown());
+    });
+
+    it("tells which DAW keeps the keyboard, the first time only", async () => {
+        const save = { ...saveOf("a"), version: { ...saveOf("a").version, manifest: { daw: { name: "Some DAW" } } } } as Save;
+        isFirst = true;
+        box.saved({ save, savedAt: Date.now() });
+        await vi.waitFor(() => expect(shown()).toMatchObject({ number: 16, keptBy: "Some DAW" }));
+        isFirst = false;
+        box.saved(saved("b"));
+        expect(shown()).not.toHaveProperty("keptBy");
     });
 
     it("shows the newest save, in the same window", async () => {

@@ -62,7 +62,7 @@ beforeEach(() => {
         if (branch) return server.branches[branch] as never;
         return { project: { id: "p1", name: "Night Drive", owner: { id: role ? "someone" : ME.id } }, branches: Object.keys(server.branches).map((id) => ({ id, name: id, created_at: "2026-12-01T10:00:00Z", start_version_id: starts[id] ?? null })) } as never;
     });
-    window.stemhub.projects = { planRestore: plan, read: async () => shown, refresh: vi.fn(), act: doIt, onChange: (listener) => ((change = listener), vi.fn()) };
+    window.stemhub.projects = { planRestore: plan, found: vi.fn(), read: async () => shown, refresh: vi.fn(), act: doIt, onChange: (listener) => ((change = listener), vi.fn()) };
 });
 
 /** The project, then its branches, then their versions: each asks for the next. */
@@ -787,9 +787,11 @@ describe("the history", () => {
         await open();
         await click("Add message");
         fireEvent.change(screen.getByRole("textbox"), { target: { value: "808 sli" } });
-        server.problem = null;
         shown = { ...shown, waiting: [] };
         await act(async () => change());
+        // The history is asked for again by itself when a version is sent: it still fails.
+        await settle();
+        server.problem = null;
         await click("Try again");
         await settle();
         const field = () => within(screen.getByRole("region", { name: "The message you were writing" }));

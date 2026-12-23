@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PROJECTS_CHANNELS } from "../../shared/projects";
+import { MAX_FOUND, PROJECTS_CHANNELS } from "../../shared/projects";
 import { serveProjects, type ServedProjects } from "./serveProjects";
 
 const APP = "app://stemhub";
@@ -9,7 +9,7 @@ type Listener = (event: { senderFrame: { url: string } | null }, ...args: unknow
 let listeners: Map<string, Listener>;
 let isOpen: boolean;
 let served: ServedProjects;
-const core = { read: vi.fn(async () => "projects"), refresh: vi.fn(async () => undefined), act: vi.fn(async () => null), planRestore: vi.fn(async () => "plan") };
+const core = { read: vi.fn(async () => "projects"), refresh: vi.fn(async () => undefined), act: vi.fn(async () => null), planRestore: vi.fn(async () => "plan"), found: vi.fn(async () => "found") };
 const send = vi.fn();
 const dialogs = { chooseFolder: vi.fn(), chooseFile: vi.fn() };
 const openPath = vi.fn();
@@ -37,7 +37,7 @@ it("answers the app's own pages only", async () => {
 });
 
 it("does what is asked, once the core is open", async () => {
-    const actions = [{ type: "open", file: "/a.flp" }, { type: "new_branch", file: "/a.flp", versionId: ID, name: "drop ideas" }, { type: "replace_main", projectId: ID, branchId: ID, versionId: ID, mainId: ID, mainVersionId: null }, { type: "restore", projectId: ID }, { type: "discard", versionId: ID }, { type: "answer", file: "/a.flp", projectId: null }, { type: "remove_folder", path: "/Music" }, { type: "choose_restore_folder", projectId: ID }, ...[{ kind: "continue", branchId: ID }, { kind: "listen" }, { kind: "new_branch", name: "drop ideas" }].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: 11, then, isOpened: true })), { type: "set_message", versionId: ID, message: null }, { type: "set_message", versionId: ID, message: "x".repeat(500) }];
+    const actions = [{ type: "open", file: "/a.flp" }, { type: "new_branch", file: "/a.flp", versionId: ID, name: "drop ideas" }, { type: "replace_main", projectId: ID, branchId: ID, versionId: ID, mainId: ID, mainVersionId: null }, { type: "restore", projectId: ID }, { type: "discard", versionId: ID }, { type: "answer", file: "/a.flp", projectId: null }, { type: "remove_folder", path: "/Music" }, { type: "follow_folder", path: "/Music" }, { type: "dismiss", file: "/a.flp" }, { type: "send_files", files: ["/a.flp"] }, { type: "choose_restore_folder", projectId: ID }, ...[{ kind: "continue", branchId: ID }, { kind: "listen" }, { kind: "new_branch", name: "drop ideas" }].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: 11, then, isOpened: true })), { type: "set_message", versionId: ID, message: null }, { type: "set_message", versionId: ID, message: "x".repeat(500) }];
     for (const action of actions) {
         expect(await ask(PROJECTS_CHANNELS.act, action)).toBeNull();
         expect(core.act).toHaveBeenLastCalledWith(action, dialogs, openPath);
@@ -45,7 +45,7 @@ it("does what is asked, once the core is open", async () => {
     ask(PROJECTS_CHANNELS.act, { type: "new_branch", file: "/a.flp", versionId: ID, name: " drop\u200b ide\u0301es\u202e\n" });
     expect(core.act).toHaveBeenLastCalledWith({ type: "new_branch", file: "/a.flp", versionId: ID, name: "drop id\u00e9es" }, expect.anything(), expect.anything());
     const calls = core.act.mock.calls.length;
-    for (const wrong of [null, { type: "delete" }, { type: "new_branch", file: "/a.flp", versionId: ID, name: " \u200b" }, { type: "replace_main", projectId: ID, branchId: ID, versionId: ID, mainId: ID }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "new_project", file: "/a.flp" }, { type: "new_project", file: "/a.flp", unsent: -1 }, { type: "seen_own_branch", projectId: "../x" }, { type: "answer", file: "/a.flp" }, { type: "choose_restore_folder" }, ...[{ kind: "continue" }, { kind: "new_branch", name: " " }, { kind: "new_branch", name: "x".repeat(256) }, { kind: "delete" }, undefined].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: null, then, isOpened: false })), { type: "restore_version", projectId: ID, versionId: ID, number: 0, then: { kind: "listen" }, isOpened: false }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
+    for (const wrong of [null, { type: "delete" }, { type: "new_branch", file: "/a.flp", versionId: ID, name: " \u200b" }, { type: "replace_main", projectId: ID, branchId: ID, versionId: ID, mainId: ID }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "new_project", file: "/a.flp" }, { type: "new_project", file: "/a.flp", unsent: -1 }, { type: "seen_own_branch", projectId: "../x" }, { type: "answer", file: "/a.flp" }, { type: "dismiss" }, { type: "send_files", files: "/a.flp" }, { type: "send_files", files: Array.from({ length: MAX_FOUND + 1 }, () => "/a.flp") }, { type: "choose_restore_folder" }, ...[{ kind: "continue" }, { kind: "new_branch", name: " " }, { kind: "new_branch", name: "x".repeat(256) }, { kind: "delete" }, undefined].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: null, then, isOpened: false })), { type: "restore_version", projectId: ID, versionId: ID, number: 0, then: { kind: "listen" }, isOpened: false }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
     isOpen = false;
     expect(ask(PROJECTS_CHANNELS.act, actions[0])).toMatch(/can't/);
     expect(ask(PROJECTS_CHANNELS.read)).toBeNull();
@@ -61,6 +61,14 @@ it("tells what restoring a version would do", async () => {
     isOpen = false;
     expect(ask(PROJECTS_CHANNELS.planRestore, version)).toHaveProperty("problem");
     expect(core.planRestore).toHaveBeenCalledOnce();
+});
+
+it("tells which project files are in the folders", async () => {
+    expect(await ask(PROJECTS_CHANNELS.found)).toBe("found");
+    expect(ask(PROJECTS_CHANNELS.found, undefined, "https://elsewhere.test/")).toBeNull();
+    isOpen = false;
+    expect(ask(PROJECTS_CHANNELS.found)).toBeNull();
+    expect(core.found).toHaveBeenCalledOnce();
 });
 
 it("tells of many changes at once", async () => {

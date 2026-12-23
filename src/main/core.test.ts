@@ -36,6 +36,7 @@ const OTHER = randomUUID();
 let root: string;
 let session: Session;
 let core: Core;
+let isSetUp: boolean;
 const requests = vi.fn();
 const checks = vi.fn();
 const onCreateBranch = vi.fn();
@@ -46,9 +47,10 @@ const onStarted = vi.fn((): unknown[] => []);
 const onAutoSaved = vi.fn();
 const onDescribed = vi.fn();
 const open = () =>
-    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: [join(root, "Desktop")] });
+    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: [join(root, "Desktop")] });
 
 beforeEach(async () => {
+    isSetUp = true;
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-core-")));
     session = new Session({ file: join(root, "session"), cipher: { isAvailable: () => false, encrypt: () => Buffer.from(""), decrypt: () => "" } });
     vi.stubGlobal("fetch", async (url: string, { headers, method, body }: { headers: Headers; method?: string; body?: string }) => {
@@ -237,5 +239,22 @@ describe("the app core", () => {
         // This server doesn't make projects.
         await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ file: join(usual, "New.flp"), state: "waiting" }]), 15_000);
         await vi.waitFor(() => expect(requests).toHaveBeenCalledWith("/projects/"), 15_000);
+    }, 40_000);
+
+    it("sends nothing new before the first launch is over", async () => {
+        const usual = join(root, "Documents", "Image-Line", "FL Studio", "Projects");
+        mkdirSync(usual, { recursive: true });
+        await core.close();
+        isSetUp = false;
+        core = await open();
+        onProjects.mockResolvedValue(Response.json([]));
+        session.save("good", { remember: false });
+        writeFileSync(join(usual, "New.flp"), "new");
+        await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ problem: expect.stringContaining("getting ready") }]), 15_000);
+        expect(core.queue.list()).toEqual([]);
+        isSetUp = true;
+        core.wake();
+        // This server doesn't make projects: it was asked to.
+        await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ problem: expect.not.stringContaining("getting ready") }]), 15_000);
     }, 40_000);
 });

@@ -210,7 +210,7 @@ function startCore(session: Session): void {
             menu?.refresh();
         },
     };
-    const settings = serveSettings({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, send: (channel, now) => mainWindow?.webContents.send(channel, now), preferences, login, appVersion: app.getVersion() });
+    const settings = serveSettings({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, send: (channel, now) => mainWindow?.webContents.send(channel, now), preferences, login, appVersion: app.getVersion(), onSetUp: () => opened?.wake() });
     const projects = openProjects(() => opened?.projects ?? null);
     // Even if the rest fails to start: with no window open, it is the only way to the app.
     const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
@@ -224,6 +224,7 @@ function startCore(session: Session): void {
         home: app.getPath("home"),
         applications: applicationFolders(process.platform, app.getPath("home"), process.env),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
+        isSetUp: () => preferences.isSetUp,
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
         onChange: () => {
             menu?.refresh();
@@ -248,7 +249,7 @@ function startCore(session: Session): void {
             projects.changed();
             const last = keepLastSave(core.nameOf, () => menu?.refresh());
             lastSave = last;
-            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: openBoxWindow, afterSave: () => preferences.afterSave });
+            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: openBoxWindow, afterSave: () => preferences.afterSave, isFirst: () => preferences.isFirstBox() });
             menu = serveMenu({
                 ipc: ipcMain,
                 appOrigin: PAGES_ORIGIN,

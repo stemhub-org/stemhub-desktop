@@ -136,7 +136,7 @@ describe("the auto-save panel", () => {
 
     it("tells the last save and the folders, and pauses for an hour", async () => {
         const ask = vi.fn(async () => null);
-        const folders = [{ path: "/a", label: "~/A", isAdded: false, projectCount: 1 }, { path: "/b", label: "~/B", isAdded: true, projectCount: 0 }];
+        const folders = [{ path: "/a", label: "~/A", dawName: "Some DAW", isOn: true, projectCount: 1 }, { path: "/b", label: "~/B", dawName: null, isOn: true, projectCount: 0 }];
         // One restored later holds an older version.
         const cards = [card("Club Edit", 8, "2025-01-01T10:00:00Z"), card("Night Drive", 16, new Date().toISOString()), card("Old Beat", null, "2024-01-01T10:00:00Z")];
         window.stemhub.projects = { ...window.stemhub.projects, act: ask, read: async () => ({ cards, elsewhere: [], files: [], waiting: [], messages: {}, folders, isChecked: true, problem: null }) };
@@ -226,5 +226,36 @@ describe("the account", () => {
         expect(where()).toBe("/dashboard/profile");
         // the website's own bar has it there
         expect(screen.queryByRole("button", { name: /Account/ })).toBeNull();
+    });
+});
+
+describe("the steps of the first launch", () => {
+    const isSetUp = (isSetUp: boolean) => {
+        window.stemhub.settings.read = async () => ({ afterSave: "box", opensAtLogin: null, isSetUp, appVersion: "1.0.0" });
+    };
+    const steps = () => within(screen.getByRole("list", { name: "First launch" })).getAllByRole("listitem");
+    const current = () => steps().find((step) => step.getAttribute("aria-current") === "step")?.textContent;
+
+    it("take the place of the switch and of auto-save", async () => {
+        isSetUp(false);
+        const { goTo } = await open("/register");
+        expect(current()).toBe("1 Sign in");
+        expect(within(steps()[0]!).queryByRole("img")).toBeNull();
+        await goTo("/local/setup");
+        expect(current()).toBe("2 Your projects");
+        expect(within(steps()[0]!).getByRole("img", { name: "Done:" })).toBeTruthy();
+        expect(screen.queryByRole("group", { name: "Mode" })).toBeNull();
+        expect(screen.queryByText("Auto-save on")).toBeNull();
+        await goTo("/local/setup/after-save");
+        expect(current()).toBe("3 After each save");
+        await goTo("/local");
+        expect(screen.queryByRole("list", { name: "First launch" })).toBeNull();
+        expect(mode("Local")).toBeTruthy();
+    });
+
+    it("don't show when signing in again later", async () => {
+        isSetUp(true);
+        await open("/login");
+        expect(screen.queryByRole("list", { name: "First launch" })).toBeNull();
     });
 });

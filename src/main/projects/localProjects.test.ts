@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ let projects: LocalProjects;
 let account: string | null;
 let queued: QueuedSave[];
 const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => undefined), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>(), moveToProject: vi.fn<SaveQueue["moveToProject"]>(), save: vi.fn<SaveQueue["save"]>() };
-const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn() };
+const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn(), send: vi.fn(async () => undefined), dismiss: vi.fn(), isOthers: vi.fn<(file: string) => boolean>(() => false), dropGone: vi.fn(async () => undefined) };
 const names = { knownNumber: vi.fn<(branch: string, version: string) => number | null>(), numberOf: vi.fn<() => Promise<number | null>>() };
 const restore = vi.fn<LocalProjectsOptions["restore"]>();
 const setMessage = vi.fn<LocalProjectsOptions["setMessage"]>();
@@ -64,7 +64,7 @@ beforeEach(async () => {
     account = ME;
     queued = [];
     copies = await WorkingCopies.open(join(root, "app", "copies.json"));
-    folders = await WatchedFolders.open(join(root, "app", "folders.json"), { home: root, usual: [join(root, "Projects")] });
+    folders = await WatchedFolders.open(join(root, "app", "folders.json"), { home: root, usual: [{ path: join(root, "Projects"), dawName: "Some DAW" }] });
     const signedIn = async () => ({ account: account!, api: server });
     projects = new LocalProjects({ workingCopies: copies, queue, autoSave, names, folders, signedIn, knownAccount: () => account, restore, setMessage, watch, home: root, applications: [join(root, "Applications")], onChange, onBack });
 });
@@ -342,11 +342,95 @@ describe("what the user can do", () => {
         expect(await act({ type: "add_folder" })).toMatch(/already/);
         // The usual one isn't there yet.
         const label = process.platform === "win32" ? "Beats" : "~/Beats";
-        expect((await projects.read()).folders).toEqual([{ path: beats, isAdded: true, label, projectCount: 0 }]);
+        expect((await projects.read()).folders).toEqual([{ path: beats, dawName: null, isOn: true, label, projectCount: 0 }]);
         mkdirSync(join(root, "Projects"));
         await act({ type: "remove_folder", path: beats });
-        expect((await projects.read()).folders).toMatchObject([{ path: join(root, "Projects"), isAdded: false }]);
-        expect(watch).toHaveBeenCalledTimes(3);
+        expect((await projects.read()).folders).toMatchObject([{ path: join(root, "Projects"), dawName: "Some DAW", isOn: true }]);
+        await act({ type: "remove_folder", path: join(root, "Projects") });
+        expect((await projects.read()).folders).toMatchObject([{ path: join(root, "Projects"), isOn: false }]);
+        await act({ type: "follow_folder", path: join(root, "Projects") });
+        expect((await projects.read()).folders).toMatchObject([{ path: join(root, "Projects"), isOn: true }]);
+        expect(watch).toHaveBeenCalledTimes(5);
+    });
+
+    it("leaves a question for later", async () => {
+        expect(await act({ type: "dismiss", file: "/a.flp" })).toBeNull();
+        expect(autoSave.dismiss).toHaveBeenCalledExactlyOnceWith("/a.flp");
+        await projects.refresh();
+        expect(autoSave.dropGone).toHaveBeenCalledOnce();
+    });
+});
+
+it("forgets what went wrong for the one before when the user changes", async () => {
+    server.listProjects.mockRejectedValueOnce(new ApiError("signed_out", "You are signed out."));
+    expect(await read()).toMatchObject({ problem: "You are signed out.", isChecked: true });
+    projects.userChanged();
+    expect(await projects.read()).toMatchObject({ problem: null, isChecked: false });
+});
+
+describe("the project files found in the folders", () => {
+    const saved = (path: string, day: number) => {
+        const file = write(path);
+        utimesSync(file, new Date(2026, 11, day), new Date(2026, 11, day));
+        return file;
+    };
+
+    it("are told once each, the last saved first, with the project they are of", async () => {
+        saved("Projects/Night Drive.flp", 1);
+        saved("Projects/Sub/Old Beat_2.flp", 2);
+        saved("Projects/Idea.flp", 3);
+        saved("Projects/Theirs.flp", 4);
+        saved("Projects/Backup/Idea.flp", 5);
+        saved("Projects/notes.txt", 6);
+        await link("Projects/Night Drive.flp");
+        await link("Projects/Theirs.flp", { account: MAYA });
+        await server.createProject("Old Beat");
+        await projects.refresh();
+        const watchedIn = join(root, "Projects");
+        expect(await projects.found()).toEqual([
+            { file: join(watchedIn, "Idea.flp"), name: "Idea.flp", watchedIn, kind: "new", projectName: null },
+            { file: join(watchedIn, "Sub", "Old Beat_2.flp"), name: "Old Beat_2.flp", watchedIn, kind: "alike", projectName: "Old Beat" },
+            { file: join(watchedIn, "Night Drive.flp"), name: "Night Drive.flp", watchedIn, kind: "known", projectName: "Night Drive" },
+        ]);
+        await folders.remove(watchedIn);
+        expect(await projects.found()).toEqual([]);
+    });
+
+    it("go to StemHub when the user picks them, the oldest first, and no other file", async () => {
+        const [second, first] = [saved("Projects/Song_2.flp", 2), saved("Projects/Song.flp", 1)];
+        const known = saved("Projects/Known.flp", 3);
+        const outside = saved("Elsewhere/Secret.flp", 1);
+        await link("Projects/Known.flp");
+        expect(await act({ type: "send_files", files: [second] })).toBeNull();
+        expect(autoSave.send).not.toHaveBeenCalled();
+        await projects.found();
+        await act({ type: "send_files", files: [second, outside, known, first] });
+        expect(autoSave.send).toHaveBeenCalledExactlyOnceWith([{ file: first, savedAt: new Date(2026, 11, 1).getTime() }, { file: second, savedAt: new Date(2026, 11, 2).getTime() }]);
+    });
+
+    it("are never another user's, nor in a folder left out since", async () => {
+        const file = saved("Projects/Song.flp", 1);
+        const theirs = saved("Projects/Theirs.flp", 2);
+        autoSave.isOthers.mockImplementation((one) => one === theirs);
+        expect((await projects.found())!.map((one) => one.file)).toEqual([file]);
+        await act({ type: "send_files", files: [theirs] });
+        account = MAYA;
+        await act({ type: "send_files", files: [file] });
+        account = ME;
+        await folders.remove(join(root, "Projects"));
+        await act({ type: "send_files", files: [file] });
+        expect(autoSave.send).not.toHaveBeenCalled();
+        // Someone else signs in while they are looked for.
+        await folders.turnOn(join(root, "Projects"));
+        const looking = projects.found();
+        account = MAYA;
+        expect(await looking).toBeNull();
+    });
+
+    it("can't be told while nobody is signed in", async () => {
+        saved("Projects/Song.flp", 1);
+        account = null;
+        expect(await projects.found()).toBeNull();
     });
 });
 

@@ -57,9 +57,10 @@ describe("ProjectWatcher", { timeout: 30_000 }, () => {
         await start();
         const file = join(projects, "Song.flp");
         const handle = openSync(file, "w");
-        for (let part = 0; part < 8; part += 1) {
+        // Short pauses: a busy computer makes them longer.
+        for (let part = 0; part < 20; part += 1) {
             writeSync(handle, "part");
-            await sleep(QUIET / 2);
+            await sleep(QUIET / 5);
             expect(onSaved).not.toHaveBeenCalled();
         }
         closeSync(handle);

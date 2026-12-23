@@ -45,6 +45,9 @@ function numbered(file: string): { base: string; number: number } {
     return dawFor(file)?.newVersionName?.(name) ?? { base: name, number: 1 };
 }
 
+/** The names a project of this file may have, to compare with `pathKey`. */
+export const namesFor = (file: string): ReadonlySet<string> => new Set([nameOf(file), numbered(file).base].map(pathKey));
+
 /** What this computer knows is enough: a copy of a known project, or its "Save new version". */
 export function matchHere({ file, sha256 }: UnknownFile, copies: readonly WorkingCopy[]): WorkingCopy | null {
     const { base, number } = numbered(file);
@@ -72,7 +75,7 @@ export async function matchOnline(
     claimed: ReadonlySet<string>,
 ): Promise<Match> {
     const projects = await api.listProjects();
-    const names = new Set([nameOf(file), numbered(file).base].map(pathKey));
+    const names = namesFor(file);
     const named = projects.filter(({ name }) => names.has(pathKey(name.trim())));
     for (const project of named) {
         // One with no version yet may be another song's, still to be sent.

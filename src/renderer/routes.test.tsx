@@ -19,6 +19,7 @@ describe("routes", () => {
                 "/local",
                 "/local/projects/:projectId",
                 "/local/settings",
+                "/local/setup/:step?",
                 "/login",
                 "/register",
                 "/dashboard",

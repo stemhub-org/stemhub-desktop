@@ -6,8 +6,8 @@ import type { LocalProjects } from "../../shared/projects";
 import type { AppSettings } from "../../shared/settings";
 import { LocalSettings } from "./LocalSettings";
 
-const PROJECTS: LocalProjects = { cards: [], elsewhere: [], files: [], waiting: [], messages: {}, folders: [{ path: "/a", label: "~/Projects", isAdded: false, projectCount: 2 }], isChecked: true, problem: null };
-const SETTINGS: AppSettings = { afterSave: "box", opensAtLogin: false, appVersion: "1.2.3" };
+const PROJECTS: LocalProjects = { cards: [], elsewhere: [], files: [], waiting: [], messages: {}, folders: [{ path: "/a", label: "~/Projects", dawName: "Some DAW", isOn: true, projectCount: 2 }], isChecked: true, problem: null };
+const SETTINGS: AppSettings = { afterSave: "box", opensAtLogin: false, isSetUp: true, appVersion: "1.2.3" };
 
 let told: (settings: AppSettings) => void;
 const change = vi.fn();

@@ -180,6 +180,16 @@ describe("the corner box's page", () => {
         expect(close).toHaveBeenCalledExactlyOnceWith("b");
     });
 
+    it("says the first time that the DAW keeps the keyboard", async () => {
+        await open({ ...V16, keptBy: "Some DAW" });
+        expect(screen.getByText("Click to type. Some DAW keeps the keyboard.")).toBeTruthy();
+        act(() => field().focus());
+        expect(screen.queryByText(/Click to type/)).toBeNull();
+        act(() => show(V16));
+        act(() => field().blur());
+        expect(screen.queryByText(/Click to type/)).toBeNull();
+    });
+
     it("tells that the version went on a new branch", async () => {
         await open();
         fireEvent.click(screen.getByRole("button", { name: "Close" }));

@@ -28,6 +28,8 @@ export interface SaveBoxOptions {
     core: Pick<Core, "nameOf" | "setMessage">;
     /** As the user chose. */
     afterSave: () => AfterSave;
+    /** true the first time the box shows. */
+    isFirst: () => boolean;
 }
 
 export interface SaveBox {
@@ -39,7 +41,7 @@ export interface SaveBox {
     forget(): void;
 }
 
-export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave }: SaveBoxOptions): SaveBox {
+export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave, isFirst }: SaveBoxOptions): SaveBox {
     let version: SavedVersion | null = null;
     let window: PanelWindow | null = null;
     let asks = 0;
@@ -54,7 +56,7 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave }: Sa
         });
         window.send(SAVE_BOX_CHANNELS.show, next);
     };
-    const showSave = (save: Save, ownBranch: SavedVersion["ownBranch"], asked: number | null) => {
+    const showSave = (save: Save, ownBranch: SavedVersion["ownBranch"], asked: number | null, keptBy?: string) => {
         const shown: SavedVersion = {
             versionId: save.version.version_id,
             projectName: fileNameOf(save.project_file),
@@ -62,6 +64,7 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave }: Sa
             ownBranch,
             message: save.version.message,
             asked,
+            ...(keptBy !== undefined && { keptBy }),
         };
         show(shown);
         // It can take a moment, or never come offline: the box doesn't wait for it.
@@ -106,8 +109,9 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave }: Sa
             if (Date.now() - savedAt > RECENT_MS) return;
             const wanted = afterSave();
             if (wanted === "nothing") return;
-            showSave(save, null, wanted === "ask" ? (asks += 1) : null);
-            if (wanted === "ask") window?.focus();
+            if (wanted === "box") return showSave(save, null, null, isFirst() ? save.version.manifest.daw.name : undefined);
+            showSave(save, null, (asks += 1));
+            window?.focus();
         },
         sent({ save }) {
             if (save.own_branch) untold = save.own_branch;

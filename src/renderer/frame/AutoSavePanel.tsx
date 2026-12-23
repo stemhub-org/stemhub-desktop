@@ -73,7 +73,7 @@ function Panel({ status, onLeave }: { status: AutoSaveStatus; onLeave: () => voi
                 <div className={PART}>
                     <h2 className={TITLE}>Watched folders</h2>
                     <ul className="flex max-h-48 w-full flex-col gap-2 overflow-y-auto">
-                        {projects.folders.map(({ path, label, projectCount }) => (
+                        {projects.folders.filter(({ isOn }) => isOn).map(({ path, label, projectCount }) => (
                             <li key={path} title={path} className="flex items-center gap-2">
                                 <Folder size={14} aria-hidden="true" className="shrink-0 text-foreground-muted" />
                                 <span className="min-w-0 flex-1 truncate text-[13px]">{label}</span>

@@ -1,7 +1,7 @@
 // The projects on this computer as the Local pages show them, and what can be done with them.
 import { stat } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
-import type { LocalProjects as Shown, ProjectAction, ProjectFile, ReplaceMain, RestorePlan, RestoreRequested, WaitingVersion, WatchedFolder } from "../../shared/projects";
+import type { FoundFile, LocalProjects as Shown, ProjectAction, ProjectFile, ReplaceMain, RestorePlan, RestoreRequested, WaitingVersion, WatchedFolder } from "../../shared/projects";
 import type { ApiClient } from "../api/client";
 import { isCheckedAtStart, type AutoSave, type PendingFile } from "../autosave";
 import { dawFor, openProject } from "../daws";
@@ -12,6 +12,7 @@ import type { QueuedSave, SaveQueue, Sent } from "../saves";
 import type { VersionNames } from "../versionNames";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
 import { startBranch } from "./branches";
+import { describeFound, lookForProjects, type Found } from "./foundFiles";
 import { NewProjects } from "./newProject";
 import { presenceOf, type Presence } from "./presence";
 import { projectCards, type Card } from "./projectCards";
@@ -32,7 +33,7 @@ export interface Dialogs {
 export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "restore" | "applications"> {
     workingCopies: WorkingCopies;
     queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject">;
-    autoSave: Pick<AutoSave, "list" | "answer" | "saved">;
+    autoSave: Pick<AutoSave, "list" | "answer" | "saved" | "send" | "dismiss" | "dropGone" | "isOthers">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
     signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
@@ -50,6 +51,8 @@ export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "rest
 export class LocalProjects {
     private readonly server: ServerView;
     private readonly drives = new Drives();
+    /** Apart: a big folder would keep the others waiting. */
+    private readonly lookingDrives = new Drives();
     private readonly restores: ProjectRestores;
     private isCounting = false;
 
@@ -57,6 +60,10 @@ export class LocalProjects {
     private readonly messages = new Map<string, { account: string; message: string | null }>();
 
     private readonly newProjects: NewProjects;
+
+    /** Those this user can pick. */
+    private lastFound: { account: string; files: readonly Found[] } | null = null;
+    private lookCount = 0;
 
     constructor(private readonly options: LocalProjectsOptions) {
         const { signedIn, workingCopies, onChange, onBack } = options;
@@ -103,8 +110,23 @@ export class LocalProjects {
     }
 
     /** Asks StemHub what is new. */
-    refresh(): Promise<void> {
-        return this.server.refresh();
+    async refresh(): Promise<void> {
+        await Promise.all([this.server.refresh(), this.options.autoSave.dropGone()]);
+    }
+
+    /** The project files already in the folders to follow. null while it isn't known who signed in. */
+    async found(): Promise<readonly FoundFile[] | null> {
+        const { folders, workingCopies, knownAccount } = this.options;
+        const account = knownAccount();
+        if (account === null) return null;
+        const look = (this.lookCount += 1);
+        const all = await lookForProjects(folders.paths(), this.lookingDrives);
+        // Someone else signed in meanwhile.
+        if (knownAccount() !== account) return null;
+        const files = all.filter(({ file }) => !this.options.autoSave.isOthers(file));
+        if (look === this.lookCount) this.lastFound = { account, files };
+        const projects = this.server.get(account)?.projects ?? [];
+        return files.flatMap((found) => describeFound(found, workingCopies.find(found.file), account, projects) ?? []);
     }
 
     sent({ version }: Sent): void {
@@ -129,6 +151,13 @@ export class LocalProjects {
         } finally {
             this.options.onChange();
         }
+    }
+
+    /** Another one signed in, or out. */
+    userChanged(): void {
+        this.cancelRestores();
+        // It was about the session before.
+        this.server.problem = null;
     }
 
     /** The user changes, or the app quits. */
@@ -178,6 +207,10 @@ export class LocalProjects {
                 return;
             case "answer":
                 return autoSave.answer(action.file, action.projectId);
+            case "dismiss":
+                return autoSave.dismiss(action.file);
+            case "send_files":
+                return this.sendFiles(action.files);
             case "locate":
                 return this.locate(action.file, dialogs);
             case "add_folder": {
@@ -185,6 +218,9 @@ export class LocalProjects {
                 if (folder !== null) await folders.add(folder);
                 return watch();
             }
+            case "follow_folder":
+                await folders.turnOn(action.path);
+                return watch();
             case "remove_folder":
                 await folders.remove(action.path);
                 return watch();
@@ -263,6 +299,18 @@ export class LocalProjects {
         }
     }
 
+    /** Only those found: the page can't name any other file. */
+    private async sendFiles(files: readonly string[]): Promise<void> {
+        const asked = new Set(files.map(pathKey));
+        const { autoSave, folders, workingCopies, knownAccount } = this.options;
+        const found = this.lastFound?.account === knownAccount() ? (this.lastFound?.files ?? []) : [];
+        const followed = folders.paths();
+        const isFree = (file: string) => followed.some((folder) => isInside(file, folder)) && workingCopies.find(file) === null && !autoSave.isOthers(file);
+        const picked = found.filter(({ file }) => asked.has(pathKey(file)) && isFree(file));
+        // The oldest first: "Song_2" goes on with "Song".
+        if (picked.length > 0) await autoSave.send(picked.map(({ file, savedAt }) => ({ file, savedAt })).toReversed());
+    }
+
     private async locate(file: string, dialogs: Dialogs): Promise<void> {
         const { workingCopies, autoSave, watch } = this.options;
         const copy = this.copyOf(file);
@@ -306,9 +354,9 @@ export class LocalProjects {
     /** The usual folders only show once they are there. */
     private async foldersShown(copies: readonly WorkingCopy[]): Promise<readonly WatchedFolder[]> {
         const projectsIn = (folder: string) => new Set(copies.flatMap(({ file, project_id }) => (isInside(file, folder) ? [project_id] : []))).size;
-        const folders = this.options.folders.list().map(async ({ path, isAdded }) => {
-            const isShown = isAdded || (await this.drives.ask(path, () => stat(path).then((stats) => stats.isDirectory(), () => false)));
-            return isShown ? [{ path, isAdded, label: this.labelOf(path), projectCount: projectsIn(path) }] : [];
+        const folders = this.options.folders.list().map(async ({ path, dawName, isOn }) => {
+            const isShown = dawName === null || (await this.drives.ask(path, () => stat(path).then((stats) => stats.isDirectory(), () => false)));
+            return isShown ? [{ path, dawName, isOn, label: this.labelOf(path), projectCount: projectsIn(path) }] : [];
         });
         return (await Promise.all(folders)).flat();
     }

@@ -22,6 +22,8 @@ export interface SavedVersion {
     message: string | null;
     /** Which time the user asked to write one: the box takes the keyboard, and waits. null: they didn't. */
     asked: number | null;
+    /** The DAW that keeps the keyboard. Only the first time the box shows, to tell the user how it works. */
+    keptBy?: string;
 }
 
 export interface SaveBoxBridge {

@@ -6,7 +6,10 @@ import { codeOf } from "../files/disk";
 import { isInside } from "../files/folderFiles";
 import { pathKey } from "../files/manifest";
 
-const recordSchema = z.object({ format: z.literal(1), folders: z.array(z.string().min(1)) });
+const pathsSchema = z.array(z.string().min(1));
+/** `off`: the usual ones the user doesn't want followed. */
+const recordSchema = z.object({ format: z.literal(1), folders: pathsSchema, off: pathsSchema.default([]) });
+type Chosen = Pick<z.infer<typeof recordSchema>, "folders" | "off">;
 
 /** No use in more, and each is watched. */
 const MAX_FOLDERS = 50;
@@ -18,7 +21,7 @@ interface Places {
     /** The user's own folder. */
     home: string;
     /** The DAWs' usual folders. They may not exist. */
-    usual: readonly string[];
+    usual: readonly { path: string; dawName: string }[];
 }
 
 export class FolderRefused extends Error {
@@ -36,20 +39,22 @@ export class WatchedFolders {
     private constructor(
         private readonly record: string,
         private readonly places: Places,
-        private added: readonly string[],
+        private chosen: Chosen,
     ) {}
 
     static async open(record: string, places: Places): Promise<WatchedFolders> {
         return new WatchedFolders(record, places, await read(record));
     }
 
-    /** The usual ones first. */
-    list(): readonly { path: string; isAdded: boolean }[] {
-        return [...this.places.usual.map((folder) => ({ path: folder, isAdded: false })), ...this.added.map((folder) => ({ path: folder, isAdded: true }))];
+    /** The usual ones first, those the user left out too. `dawName`: whose usual one it is, or null if the user added it. */
+    list(): readonly { path: string; dawName: string | null; isOn: boolean }[] {
+        const { folders, off } = this.chosen;
+        return [...this.places.usual.map((usual) => ({ ...usual, isOn: !off.some((other) => isSame(other, usual.path)) })), ...folders.map((folder) => ({ path: folder, dawName: null, isOn: true }))];
     }
 
+    /** Those to follow. */
     paths(): readonly string[] {
-        return this.list().map((folder) => folder.path);
+        return this.list().filter(({ isOn }) => isOn).map((folder) => folder.path);
     }
 
     /** Fails with FolderRefused when it isn't one for projects. */
@@ -61,32 +66,46 @@ export class WatchedFolders {
         const isDisk = dirname(folder) === folder || folder === MAC_DISKS || dirname(folder) === MAC_DISKS;
         if (isInside(this.places.home, folder) || isDisk) throw new FolderRefused("This folder holds too much. Choose the one your projects are in.");
         if (this.paths().some((other) => isInside(folder, other) || isSame(folder, other))) throw new FolderRefused("StemHub already follows this folder.");
-        if (this.added.length >= MAX_FOLDERS) throw new FolderRefused(`StemHub follows ${MAX_FOLDERS} folders at most. Remove one first.`);
-        await this.keep([...this.added, folder]);
+        // A usual one left out is followed again, by itself or with the folder it is in.
+        const off = this.chosen.off.filter((other) => !isSame(other, folder) && !isInside(other, folder));
+        if (this.places.usual.some((usual) => isSame(usual.path, folder))) return this.keep({ ...this.chosen, off });
+        if (this.chosen.folders.length >= MAX_FOLDERS) throw new FolderRefused(`StemHub follows ${MAX_FOLDERS} folders at most. Remove one first.`);
+        await this.keep({ folders: [...this.chosen.folders, folder], off });
+    }
+
+    /** Follows a usual one again. No other folder can be named so. */
+    async turnOn(folder: string): Promise<void> {
+        const off = this.chosen.off.filter((other) => !isSame(other, folder));
+        if (off.length < this.chosen.off.length) await this.keep({ ...this.chosen, off });
     }
 
     /** The projects already known in it are still followed. */
-    remove(folder: string): Promise<void> {
-        return this.keep(this.added.filter((other) => !isSame(other, folder)));
+    async remove(folder: string): Promise<void> {
+        const { folders, off } = this.chosen;
+        const usual = this.list().find(({ path: known, dawName, isOn }) => isOn && dawName !== null && isSame(known, folder));
+        if (!usual) return this.keep({ folders: folders.filter((other) => !isSame(other, folder)), off });
+        const around = folders.find((other) => isInside(usual.path, other));
+        if (around) throw new FolderRefused(`This folder is in ${folderLabel(around, this.places.home)}, which StemHub follows too. Remove that one first.`);
+        return this.keep({ folders, off: [...off, usual.path] });
     }
 
-    private keep(folders: readonly string[]): Promise<void> {
-        this.added = folders;
+    private keep(chosen: Chosen): Promise<void> {
+        this.chosen = chosen;
         this.lastWrite = this.lastWrite.then(async () => {
             await mkdir(dirname(this.record), { recursive: true });
-            await writeFile(`${this.record}.part`, JSON.stringify({ format: 1, folders }), { mode: 0o600, flush: true });
+            await writeFile(`${this.record}.part`, JSON.stringify({ format: 1, ...chosen }), { mode: 0o600, flush: true });
             await rename(`${this.record}.part`, this.record);
         }).catch((error: unknown) => console.error("Couldn't record the folders to follow:", error));
         return this.lastWrite;
     }
 }
 
-async function read(record: string): Promise<readonly string[]> {
+async function read(record: string): Promise<Chosen> {
     try {
-        return recordSchema.parse(JSON.parse(await readFile(record, "utf8"))).folders;
+        return recordSchema.parse(JSON.parse(await readFile(record, "utf8")));
     } catch (error) {
         if (codeOf(error) !== "ENOENT") console.error("Couldn't read the folders to follow:", error);
-        return [];
+        return { folders: [], off: [] };
     }
 }
 

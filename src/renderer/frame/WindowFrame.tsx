@@ -2,7 +2,9 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import { useLocation } from "react-router";
-import { isSignInPath, modeOf } from "../modes";
+import { isSignInPath, modeOf, setupStepOf } from "../modes";
+import { SetupSteps } from "../setup/SetupSteps";
+import { useSettings } from "../useSettings";
 import { AccountButton } from "./AccountButton";
 import { AutoSave } from "./AutoSavePanel";
 import { ModeSwitch } from "./ModeSwitch";
@@ -10,6 +12,9 @@ import "./frame.css";
 
 export function WindowFrame({ children }: { children: ReactNode }) {
     const { pathname } = useLocation();
+    const isSigningIn = isSignInPath(pathname);
+    const settings = useSettings();
+    const setupStep = isSigningIn && settings?.isSetUp === false ? 1 : setupStepOf(pathname);
     const scroller = useRef<HTMLDivElement>(null);
     useWindowTheme();
     useLayoutEffect(() => {
@@ -19,8 +24,15 @@ export function WindowFrame({ children }: { children: ReactNode }) {
     return (
         <div className="flex h-screen flex-col bg-background text-foreground">
             <header className="title-bar relative z-10 shrink-0 border-b border-line select-none">
-                {/* signed out, there is nothing to switch to */}
-                {!isSignInPath(pathname) && (
+                {setupStep !== null && (
+                    <>
+                        <span />
+                        <SetupSteps current={setupStep} />
+                        <span />
+                    </>
+                )}
+                {/* signed out, or before the app is set up, there is nothing to switch to */}
+                {!isSigningIn && setupStep === null && (
                     <>
                         <span />
                         <ModeSwitch />

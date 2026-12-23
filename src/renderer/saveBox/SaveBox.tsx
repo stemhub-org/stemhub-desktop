@@ -157,6 +157,7 @@ export function SaveBox() {
                         {error}
                     </p>
                 )}
+                {step === "waiting" && !isWriting && version.keptBy !== undefined && <p className="text-xs text-foreground-muted">Click to type. {version.keptBy} keeps the keyboard.</p>}
                 {step === "waiting" && !isWriting && (
                     <div aria-hidden="true" className="h-0.5 bg-background-tertiary">
                         <div key={news} data-testid="time" onAnimationEnd={() => setIsLeaving(true)} className="save-box-time h-full lime-marker" />

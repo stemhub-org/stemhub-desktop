@@ -7,7 +7,7 @@ import { folderLabel, WatchedFolders } from "./watchedFolders";
 
 let home: string;
 let usual: string;
-const open = () => WatchedFolders.open(join(home, "app", "folders.json"), { home, usual: [usual] });
+const open = () => WatchedFolders.open(join(home, "app", "folders.json"), { home, usual: [{ path: usual, dawName: "Some DAW" }] });
 const folder = (name: string) => {
     const path = join(home, name);
     mkdirSync(path, { recursive: true });
@@ -22,11 +22,38 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 describe("WatchedFolders", () => {
     it("adds the user's to the DAWs' usual ones, after a restart too", async () => {
         const folders = await open();
-        expect(folders.list()).toEqual([{ path: usual, isAdded: false }]);
+        expect(folders.list()).toEqual([{ path: usual, dawName: "Some DAW", isOn: true }]);
         await folders.add(folder("Music"));
         await folders.add(folder("Beats"));
         await folders.remove(join(home, "music"));
-        expect((await open()).list()).toEqual([{ path: usual, isAdded: false }, { path: join(home, "Beats"), isAdded: true }]);
+        expect((await open()).list()).toEqual([{ path: usual, dawName: "Some DAW", isOn: true }, { path: join(home, "Beats"), dawName: null, isOn: true }]);
+    });
+
+    it("leaves a usual one out until the user adds it again", async () => {
+        const folders = await open();
+        await folders.remove(usual);
+        await folders.remove(usual);
+        const again = await open();
+        expect(again.list()).toEqual([{ path: usual, dawName: "Some DAW", isOn: false }]);
+        expect(again.paths()).toEqual([]);
+        await again.turnOn(folder("Elsewhere"));
+        expect(again.paths()).toEqual([]);
+        await again.turnOn(usual);
+        expect((await open()).paths()).toEqual([usual]);
+        await again.remove(usual);
+        await again.add(folder("Documents/DAW/Projects"));
+        expect((await open()).list()).toEqual([{ path: usual, dawName: "Some DAW", isOn: true }]);
+    });
+
+    it("never says it leaves out a usual one that another folder holds", async () => {
+        const folders = await open();
+        await folders.remove(usual);
+        await folders.add(folder("Documents"));
+        expect(folders.list()[0]).toMatchObject({ path: usual, isOn: true });
+        await expect(folders.remove(usual)).rejects.toThrow("Documents");
+        await folders.remove(join(home, "Documents"));
+        await folders.remove(usual);
+        expect(folders.paths()).toEqual([]);
     });
 
     it("refuses what isn't a folder for projects, or is followed already", async () => {

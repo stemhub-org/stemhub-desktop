@@ -6,6 +6,7 @@ export const PROJECTS_CHANNELS = {
     refresh: "projects:refresh",
     act: "projects:act",
     planRestore: "projects:plan-restore",
+    found: "projects:found",
 } as const;
 
 /**
@@ -98,8 +99,25 @@ export interface WatchedFolder {
     label: string;
     /** How many of the user's projects are in it. */
     projectCount: number;
-    /** By the user, who can remove it. */
-    isAdded: boolean;
+    /** The DAW whose usual one it is. null: the user added it. */
+    dawName: string | null;
+    /** false: a usual one the user doesn't want followed. */
+    isOn: boolean;
+}
+
+/** How many project files are told at once: the last saved. */
+export const MAX_FOUND = 500;
+
+/** A project file already in a folder that StemHub follows. */
+export interface FoundFile {
+    file: string;
+    name: string;
+    /** The path of that folder. */
+    watchedIn: string;
+    /** known: StemHub has it as a project already. alike: it has the name of one of the user's projects. */
+    kind: "known" | "alike" | "new";
+    /** That project's. null: a new one, or not known yet. */
+    projectName: string | null;
 }
 
 export interface LocalProjects {
@@ -190,10 +208,16 @@ export type ProjectAction =
     | { type: "approve" | "retry" | "discard"; versionId: string }
     /** null: a new project. */
     | { type: "answer"; file: string; projectId: string | null }
+    /** Asks no more until its next save. */
+    | { type: "dismiss"; file: string }
+    /** Of those found. */
+    | { type: "send_files"; files: readonly string[] }
     /** Asks where the file is now. */
     | { type: "locate"; file: string }
     /** Asks which one. */
     | { type: "add_folder" }
+    /** One of the usual ones that was left out. */
+    | { type: "follow_folder"; path: string }
     | { type: "remove_folder"; path: string };
 
 export interface ProjectsBridge {
@@ -207,4 +231,6 @@ export interface ProjectsBridge {
     act(action: ProjectAction): Promise<string | null>;
     /** What restoring a version would do, or why it can't be. */
     planRestore(version: RestoreRequested): Promise<RestorePlan | { problem: string }>;
+    /** The last saved first. null while the app core isn't ready, or doesn't know yet who signed in. */
+    found(): Promise<readonly FoundFile[] | null>;
 }

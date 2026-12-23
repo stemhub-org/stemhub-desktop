@@ -68,7 +68,7 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
             const answer = (id: string | null, label: string, variant: CardButton["variant"]): CardButton => ({ label, action: { type: "answer", file, projectId: id }, variant });
             return plain("active", "Which project is this?", {
                 text: state.candidates.length === 0 ? "It was saved while StemHub was closed." : "It looks like a project you already have.",
-                buttons: [...state.candidates.map(({ projectId: id, projectName, isShared }) => answer(id, `Add to ${projectName}${isShared ? " (shared with you)" : ""}`, "secondary")), answer(null, "A new project", state.candidates.length === 0 ? "secondary" : "ghost")],
+                buttons: [...state.candidates.map(({ projectId: id, projectName, isShared }) => answer(id, `Add to ${projectName}${isShared ? " (shared with you)" : ""}`, "secondary")), answer(null, "A new project", state.candidates.length === 0 ? "secondary" : "ghost"), { label: "Not now", action: { type: "dismiss", file }, variant: "ghost" }],
             });
         }
         case "refused":

@@ -38,7 +38,7 @@ const buttons = () => within(screen.getByRole("list", { name: "On this computer"
 beforeEach(() => {
     vi.clearAllMocks();
     doIt.mockResolvedValue(null);
-    window.stemhub.projects = { planRestore: vi.fn(),
+    window.stemhub.projects = { planRestore: vi.fn(), found: vi.fn(),
         read,
         refresh,
         act: doIt,
@@ -108,11 +108,12 @@ describe("the Local home", () => {
     });
 
     it("chooses the folders to follow", async () => {
-        await open({ folders: [{ path: "/Docs/Projects", label: "~/Docs/Projects", isAdded: false, projectCount: 0 }, { path: "/Beats", label: "/Beats", isAdded: true, projectCount: 0 }] });
+        await open({ folders: [{ path: "/Docs/Projects", label: "~/Docs/Projects", dawName: "Some DAW", isOn: true, projectCount: 0 }, { path: "/Beats", label: "/Beats", dawName: null, isOn: true, projectCount: 0 }, { path: "/Off", label: "/Off", dawName: "Some DAW", isOn: false, projectCount: 0 }] });
         expect(within(screen.getByRole("list", { name: "Folders" })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["~/Docs/Projects", "/Beats"]);
         await click("Stop following /Beats");
         expect(doIt).toHaveBeenLastCalledWith({ type: "remove_folder", path: "/Beats" });
-        expect(screen.queryByRole("button", { name: "Stop following ~/Docs/Projects" })).toBeNull();
+        await click("Stop following ~/Docs/Projects");
+        expect(doIt).toHaveBeenLastCalledWith({ type: "remove_folder", path: "/Docs/Projects" });
         doIt.mockResolvedValueOnce("StemHub already follows this folder.");
         await click("Add folder");
         expect((await screen.findByRole("alert")).textContent).toContain("already follows");
@@ -139,7 +140,7 @@ describe("a project's card", () => {
     it.each<[string, ProjectState, string[]]>([
         ["Restoring 1 of 4", { kind: "restoring", done: 1, total: 4 }, ["Cancel"]],
         ["Project file missing", { kind: "missing", drive: "SSD Music", folder: "/x" }, ["Locate file", "Restore latest"]],
-        ["Which project is this?", { kind: "unsure", candidates }, ["Add to Late Night", "Add to Late Night (shared with you)", "A new project"]],
+        ["Which project is this?", { kind: "unsure", candidates }, ["Add to Late Night", "Add to Late Night (shared with you)", "A new project", "Not now"]],
         ["Version not sent", { kind: "refused", versionId: "v", problem: "Too big." }, ["Try again", "Discard it"]],
         ["Upload these samples too?", { kind: "needs_approval", versionId: "v", samples: [] }, ["Upload them", "Discard this version"]],
         ["Save not versioned", { kind: "not_saved", problem: "The disk is full." }, []],

@@ -19,10 +19,12 @@ export interface AppSettings {
     afterSave: AfterSave;
     /** null: this can't be chosen here. */
     opensAtLogin: boolean | null;
+    /** false until the user went through the first launch. */
+    isSetUp: boolean;
     appVersion: string;
 }
 
-export type SettingsChange = { afterSave: AfterSave } | { opensAtLogin: boolean };
+export type SettingsChange = { afterSave: AfterSave } | { opensAtLogin: boolean } | { isSetUp: true };
 
 export interface SettingsBridge {
     read(): Promise<AppSettings | null>;

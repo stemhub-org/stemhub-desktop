@@ -32,6 +32,7 @@ const bridge: StemhubBridge = {
         },
         act: (action) => ipcRenderer.invoke(PROJECTS_CHANNELS.act, action) as Promise<string | null>,
         planRestore: (version) => ipcRenderer.invoke(PROJECTS_CHANNELS.planRestore, version) as ReturnType<StemhubBridge["projects"]["planRestore"]>,
+        found: () => ipcRenderer.invoke(PROJECTS_CHANNELS.found) as ReturnType<StemhubBridge["projects"]["found"]>,
     },
     settings: {
         read: () => ipcRenderer.invoke(SETTINGS_CHANNELS.read) as Promise<AppSettings | null>,

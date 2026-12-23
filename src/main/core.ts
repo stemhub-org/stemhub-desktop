@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApiClient, type ApiClient } from "./api/client";
 import { ApiError } from "./api/errors";
-import { AutoSave, isCheckedAtStart, SeenMark, type AutoSaveOptions } from "./autosave";
+import { AutoSave, isCheckedAtStart, SeenMark, WantedFiles, type AutoSaveOptions } from "./autosave";
 import { DAWS } from "./daws";
 import { isInUse } from "./files/disk";
 import { isInside } from "./files/folderFiles";
@@ -38,6 +38,8 @@ export interface CoreOptions {
     pluginRecord: string;
     /** Folders that hold more than one project: their other files are never taken into a version. */
     sharedFolders: readonly string[];
+    /** false until the user went through the first launch: no new project is made meanwhile. Then `wake`. */
+    isSetUp: () => boolean;
     /** How long to wait before trying the import of the plugin's record again. */
     importRetryMs?: number;
     /** The queue, the files waiting for their project or the projects on this computer changed. */
@@ -89,15 +91,17 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         autoSave.wake();
         void projects?.refresh();
     });
-    const folders = await WatchedFolders.open(join(options.appData, "folders.json"), { home: options.home, usual: DAWS.flatMap((daw) => daw.defaultFolders(documents)) });
+    const folders = await WatchedFolders.open(join(options.appData, "folders.json"), { home: options.home, usual: DAWS.flatMap((daw) => daw.defaultFolders(documents).map((path) => ({ path, dawName: daw.name }))) });
     const seen = await SeenMark.open(join(options.appData, "seen.json"));
+    const wanted = await WantedFiles.open(join(options.appData, "wanted.json"));
     const autoSave = new AutoSave({
         queue,
         workingCopies,
         ...users,
         seen,
+        wanted,
         isWatched: (file) => folders.paths().some((folder) => isInside(file, folder)),
-        isReady: () => !plugin.isRunning(),
+        isReady: () => !plugin.isRunning() && options.isSetUp(),
         onChange,
         onSaved: options.onAutoSaved,
     });
@@ -174,7 +178,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         autoSave.wake();
     };
     session.onChange(() => {
-        shown.cancelRestores();
+        shown.userChanged();
         plugin.start();
         wake();
         onChange?.();

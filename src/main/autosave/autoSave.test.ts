@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AutoSave, isCheckedAtStart, SeenMark, type AutoSaveOptions } from ".";
+import { AutoSave, isCheckedAtStart, SeenMark, WantedFiles, type AutoSaveOptions } from ".";
 import { ApiError, networkError, signedOutError } from "../api/errors";
 import { isInside } from "../files/folderFiles";
 import { SaveQueue, SaveStore } from "../saves";
@@ -18,6 +18,7 @@ let queue: SaveQueue;
 let auto: AutoSave;
 let account: string;
 let seen: SeenMark;
+let wanted: WantedFiles;
 const onSaved = vi.fn();
 
 const write = (path: string, content: string) => {
@@ -31,7 +32,8 @@ const open = async (more: Partial<AutoSaveOptions> = {}) => {
     const users = { signedIn: async () => ({ account, api: server }), knownAccount: () => account };
     queue = await SaveQueue.open({ store: new SaveStore(join(root, "saves")), workingCopies: copies, documents: root, retryDelays: [1], ...users });
     seen = await SeenMark.open(join(root, "seen.json"));
-    auto = new AutoSave({ queue, workingCopies: copies, seen, isWatched: (file) => isInside(file, join(root, "Projects")), retryMs: 20, onSaved, ...users, ...more });
+    wanted = await WantedFiles.open(join(root, "wanted.json"));
+    auto = new AutoSave({ queue, workingCopies: copies, seen, wanted, isWatched: (file) => isInside(file, join(root, "Projects")), retryMs: 20, onSaved, ...users, ...more });
 };
 const close = async () => {
     await auto.close();
@@ -227,7 +229,7 @@ describe("a file it doesn't know", () => {
         const signedIn = vi.fn(async () => ({ account, api: server })).mockRejectedValueOnce(signedOutError());
         await open({ isReady: () => isReady, signedIn, retryMs: 60_000 });
         save("Projects/Idea.flp", "one");
-        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/plugin/));
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/getting ready/));
         expect(signedIn).not.toHaveBeenCalled();
         isReady = true;
         auto.wake();
@@ -404,6 +406,38 @@ describe("a file it isn't sure about", () => {
         await settled();
         expect(copies.find(first)?.project_id).not.toBe(made.id);
         expect(server.createProject).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks no more once the user leaves it for later, or the file is gone", async () => {
+        await close();
+        await open();
+        const old = (name: string) => {
+            const file = write(`Projects/${name}`, name);
+            auto.saved(file, Date.now() - 60_000);
+            return file;
+        };
+        const [later, gone, stays] = [old("Later.flp"), old("Gone.flp"), old("Stays.flp")];
+        await vi.waitFor(() => expect(auto.list().filter(({ state }) => state === "unsure")).toHaveLength(3));
+        auto.dismiss(later);
+        auto.dismiss(join(root, "Projects", "Nothing.flp"));
+        rmSync(gone);
+        await auto.dropGone();
+        expect(auto.list().map(({ file }) => file)).toEqual([stays]);
+        // Its next save is one like any other.
+        save("Projects/Later.flp", "again");
+        await settled();
+        expect(history()[1]).toEqual(["Later", "main: 1"]);
+    });
+
+    it("keeps the question about a file whose folder isn't there: its drive may come back", async () => {
+        await close();
+        await open();
+        const file = write("Projects/Disk/Song.flp", "one");
+        auto.saved(file, Date.now() - 60_000);
+        await vi.waitFor(() => expect(auto.list()[0]?.state).toBe("unsure"));
+        renameSync(dirname(file), join(root, "Unplugged"));
+        await auto.dropGone();
+        expect(auto.list()).toHaveLength(1);
     });
 
     it("no longer asks once the file is known", async () => {
@@ -613,6 +647,134 @@ describe("the mark of the saves seen", () => {
         const mark = await SeenMark.open(join(root, "mark.json"));
         await mark.set(5);
         expect((await SeenMark.open(join(root, "mark.json"))).atStart).toBe(5);
+        logged.mockRestore();
+    });
+});
+
+describe("the files the user wants on StemHub", () => {
+    const LONG_AGO = Date.now() - 30 * 24 * 60 * 60_000;
+    const old = (name: string, content = name) => ({ file: write(`Projects/${name}`, content), savedAt: LONG_AGO });
+
+    it("become projects without a question, however old", async () => {
+        await auto.send([old("Song.flp"), old("Song_2.flp"), old("Idea.flp")]);
+        await settled();
+        expect(history().slice(1)).toEqual([["Song", "main: 2"], ["Idea", "main: 1"]]);
+        expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ savedAt: LONG_AGO }));
+        expect(wanted.list()).toEqual([]);
+    });
+
+    it("aren't forgotten when the app quits before", async () => {
+        await close();
+        const offline = () => Promise.reject(networkError("offline"));
+        await open({ signedIn: offline });
+        await auto.send([old("Song.flp")]);
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).not.toBeNull());
+        await close();
+        await open();
+        auto.wake();
+        await settled();
+        expect(history()[1]).toEqual(["Song", "main: 1"]);
+        expect((await WantedFiles.open(join(root, "wanted.json"))).list()).toEqual([]);
+    });
+
+    it("never go to the next user, unless they save them", async () => {
+        await close();
+        let isReady = false;
+        await open({ isReady: () => isReady });
+        const { file } = old("Song.flp");
+        await auto.send([{ file, savedAt: LONG_AGO }]);
+        account = randomUUID();
+        isReady = true;
+        auto.wake();
+        await vi.waitFor(() => expect(auto.list()).toEqual([]));
+        expect(server.createProject).not.toHaveBeenCalled();
+        // Its owner is back.
+        account = ME;
+        auto.wake();
+        await settled();
+        expect(history()[1]).toEqual(["Song", "main: 1"]);
+    });
+
+    it("wait for a drive that isn't plugged in, saying so", async () => {
+        await close();
+        await open({ retryMs: 60_000 });
+        const file = join("/Volumes", `None ${randomUUID()}`, "Song.flp");
+        await auto.send([{ file, savedAt: LONG_AGO }]);
+        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", problem: expect.stringContaining("plugged in") }]));
+        expect(wanted.list()).toHaveLength(1);
+        // One that was deleted won't come back.
+        await auto.send([{ file: join(root, "Projects", "Gone", "Song.flp"), savedAt: LONG_AGO }]);
+        await vi.waitFor(() => expect(wanted.list()).toHaveLength(1));
+    });
+
+    it("aren't shown to the next user, who can't drop them either", async () => {
+        await close();
+        let isReady = false;
+        await open({ isReady: () => isReady, retryMs: 60_000 });
+        const one = old("Song.flp");
+        await auto.send([one]);
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/getting ready/));
+        account = randomUUID();
+        expect(auto.list()).toEqual([]);
+        expect(auto.isOthers(one.file)).toBe(true);
+        isReady = true;
+        // The next one saves it, isn't sure, and leaves it for later.
+        auto.saved(one.file, LONG_AGO);
+        await vi.waitFor(() => expect(auto.list()[0]?.state).toBe("unsure"));
+        auto.dismiss(one.file);
+        expect(auto.list()).toEqual([]);
+        account = ME;
+        expect(auto.isOthers(one.file)).toBe(false);
+        auto.wake();
+        await settled();
+        expect(history()[1]).toEqual(["Song", "main: 1"]);
+        expect(wanted.list()).toEqual([]);
+    });
+
+    it("are still wanted when their save is noticed first", async () => {
+        await close();
+        const one = old("Song.flp");
+        await (await WantedFiles.open(join(root, "wanted.json"))).add([one], ME);
+        let isReady = false;
+        await open({ isReady: () => isReady, retryMs: 60_000 });
+        auto.saved(one.file, one.savedAt);
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).not.toBeNull());
+        isReady = true;
+        auto.wake();
+        await settled();
+        expect(history()[1]).toEqual(["Song", "main: 1"]);
+    });
+
+    it("don't miss that the app is ready while they are put aside", async () => {
+        await close();
+        let isReady = false;
+        await open({ isReady: () => isReady, retryMs: 60_000, onChange: () => {
+            if (isReady || auto.list().every(({ problem }) => problem === null)) return;
+            isReady = true;
+            auto.wake();
+        } });
+        await auto.send([old("Song.flp"), old("Idea.flp"), old("Tape.flp")]);
+        await settled();
+        expect(history().slice(1).map(([name]) => name)).toEqual(["Song", "Idea", "Tape"]);
+    });
+
+    it("are left alone when nobody is signed in", async () => {
+        await close();
+        await open({ knownAccount: () => null });
+        await expect(auto.send([old("Song.flp")])).rejects.toThrow("signed out");
+        expect(wanted.list()).toEqual([]);
+    });
+});
+
+describe("WantedFiles", () => {
+    it("goes on without a record it can't read or write", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        write("broken/wanted.json", "{");
+        expect((await WantedFiles.open(join(root, "broken", "wanted.json"))).list()).toEqual([]);
+        const files = await WantedFiles.open(join(root, "broken", "wanted.json", "x.json"));
+        await files.add([{ file: "/a.flp", savedAt: 1 }], ME);
+        expect(files.list()).toEqual([{ file: "/a.flp", savedAt: 1, account: ME }]);
+        expect(logged).toHaveBeenCalled();
         logged.mockRestore();
     });
 });

@@ -8,11 +8,12 @@ interface Props {
     onPick: () => void;
     title: string;
     text?: string;
+    badge?: ReactNode;
     children?: ReactNode;
 }
 
 /** One of a few choices, with what it does. */
-export function Option({ group, isPicked, onPick, title, text, children }: Props) {
+export function Option({ group, isPicked, onPick, title, text, badge, children }: Props) {
     return (
         <div className={cn("border-[1.5px] px-4 py-3.5", isPicked ? "border-foreground bg-foreground/5" : "border-line")}>
             <label className="flex cursor-pointer items-start gap-3">
@@ -27,7 +28,7 @@ export function Option({ group, isPicked, onPick, title, text, children }: Props
                     )}
                 />
                 <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-sm font-bold break-words">{title}</span>
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-bold break-words">{title}{badge}</span>
                     {text && <span className="text-xs text-foreground-muted">{text}</span>}
                 </span>
             </label>
