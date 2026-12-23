@@ -22,9 +22,11 @@ export interface WatcherOptions {
     folders?: () => readonly string[];
     /** A project was saved, and nothing writes in it any more. Its contents may still be the same as
      * before. If the DAW stopped for long in the middle of a save, this is called again at the end. */
-    onSaved: (file: string) => void;
+    onSaved: (file: string, modifiedMs: number) => void;
     /** Of the projects found, those modified before this (milliseconds) aren't told about. Now, by default. */
     since?: number;
+    /** These are told about the first time they are found, whatever their date: a drive may have been away. */
+    isKnown?: (file: string) => boolean;
     patience?: Patience;
     checkMs?: number;
     lookMs?: number;
@@ -108,7 +110,7 @@ export class ProjectWatcher {
         while (scan.isAsked && !this.closing.signal.aborted) {
             scan.isAsked = false;
             for (const [file, state] of await projectsIn(folder, subfolders, this.closing.signal)) {
-                if (this.isSaved(pathKey(file), state)) this.notice(file);
+                if (this.isSaved(file, state)) this.notice(file);
             }
         }
     }
@@ -130,10 +132,10 @@ export class ProjectWatcher {
         };
         const state = await whenWritten(file, wasTouched, this.options.patience ?? PATIENCE, this.closing.signal);
         this.writing.delete(key);
-        if (state === null || this.closing.signal.aborted || !this.isSaved(key, state)) return;
+        if (state === null || this.closing.signal.aborted || !this.isSaved(file, state)) return;
         this.known.set(key, state.id);
         try {
-            this.options.onSaved(file);
+            this.options.onSaved(file, state.modifiedMs);
         } catch (error) {
             console.error(`Couldn't handle the save of ${file}:`, error);
         }
@@ -141,11 +143,12 @@ export class ProjectWatcher {
 
     /** A project seen before was saved if it changed, whatever its date: a network drive can have another time.
      * One never seen may be an old project just copied here: its date tells. */
-    private isSaved(key: string, { id, modifiedMs }: FileState): boolean {
+    private isSaved(file: string, { id, modifiedMs }: FileState): boolean {
+        const key = pathKey(file);
         const known = this.known.get(key);
         if (known !== undefined) return known !== id;
         // The computer's clock can be set back meanwhile.
-        if (modifiedMs >= Math.min(this.since, Date.now()) - DATE_PRECISION_MS) return true;
+        if (modifiedMs >= Math.min(this.since, Date.now()) - DATE_PRECISION_MS || this.options.isKnown?.(file)) return true;
         this.known.set(key, id);
         return false;
     }

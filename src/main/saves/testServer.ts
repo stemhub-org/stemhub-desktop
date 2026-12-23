@@ -1,0 +1,67 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { vi } from "vitest";
+import { ApiError } from "../api/errors";
+import type { Branch, NewVersion, Project, Version } from "../api/schemas";
+
+export const ME = randomUUID();
+export const PROJECT = randomUUID();
+export const MAIN = randomUUID();
+
+/** A server with the backend's rules on history, and one project of ME. */
+export function fakeServer() {
+    const files = new Set<string>();
+    const branches = new Map<string, { name: string; start: string | null; by?: string; project?: string }>([[MAIN, { name: "main", start: null }]]);
+    const projects = new Map<string, Project>([[PROJECT, { id: PROJECT, name: "Night Drive", owner_id: ME }]]);
+    const versions = new Map<string, NewVersion & { branch: string; by?: string }>();
+    const headOf = (branch: string) => [...versions.values()].findLast((version) => version.branch === branch)?.version_id ?? branches.get(branch)?.start ?? null;
+    const toBranch = (id: string) => ({ id, name: branches.get(id)!.name, start_version_id: branches.get(id)!.start, created_by: branches.get(id)!.by ?? null }) as Branch;
+    return {
+        files,
+        branches,
+        projects,
+        versions,
+        headOf,
+        messagesOf: (branch: string) => [...versions.values()].filter((version) => version.branch === branch).map(({ message }) => message),
+        /** Someone else saves on a branch. */
+        push(branch: string): string {
+            const version_id = randomUUID();
+            versions.set(version_id, { version_id, branch, message: "theirs" } as NewVersion & { branch: string });
+            return version_id;
+        },
+        checkMissing: vi.fn(async (_project: string, sha256s: readonly string[]) => sha256s.filter((sha256) => !files.has(sha256))),
+        uploadFile: vi.fn(async (_project: string, sha256: string, path: string, _signal?: AbortSignal) => {
+            readFileSync(path);
+            files.add(sha256);
+        }),
+        createVersion: vi.fn(async (branch: string, version: NewVersion) => {
+            if (!branches.has(branch)) throw new ApiError("refused", "Branch not found", { status: 404 });
+            if (!versions.has(version.version_id)) {
+                const parent = version.parent_version_id;
+                if (parent !== null && !versions.has(parent)) throw new ApiError("refused", "no such parent", { status: 400 });
+                if (headOf(branch) !== version.expected_head_version_id) throw new ApiError("outdated_save", "Someone saved", { status: 409 });
+                versions.set(version.version_id, { ...version, branch, by: ME });
+            }
+            return { id: version.version_id, branch_id: branch } as Version;
+        }),
+        listBranches: vi.fn(async (project: string) => [...branches].filter(([, branch]) => (branch.project ?? PROJECT) === project).map(([id]) => toBranch(id))),
+        listVersions: vi.fn(async (branch: string, { limit, before }: { limit: number; before?: string }) => {
+            const newest = [...versions.values()].filter((version) => version.branch === branch).toReversed();
+            const from = before ? newest.findIndex(({ version_id }) => version_id === before) + 1 : 0;
+            return newest.slice(from, from + limit).map(({ version_id, manifest, by }) => ({ id: version_id, branch_id: branch, manifest_json: manifest, created_by: by ?? null }) as Version);
+        }),
+        listProjects: vi.fn(async () => [...projects.values()]),
+        createProject: vi.fn(async (name: string) => {
+            const project = { id: randomUUID(), name, owner_id: ME };
+            projects.set(project.id, project);
+            branches.set(randomUUID(), { name: "main", start: null, by: ME, project: project.id });
+            return project;
+        }),
+        createBranch: vi.fn(async (project: string, name: string, start: string | null) => {
+            if (start !== null && !versions.has(start)) throw new ApiError("refused", "no such start", { status: 400 });
+            const id = randomUUID();
+            branches.set(id, { name, start, by: ME, project });
+            return toBranch(id);
+        }),
+    };
+}

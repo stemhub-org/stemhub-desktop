@@ -117,9 +117,9 @@ export class SaveQueue {
             const { store, workingCopies, documents, sharedFolders, knownAccount } = this.options;
             const copy = workingCopies.find(projectFile);
             if (!copy) throw new SaveError("not_linked", "Choose the StemHub project this file belongs to before saving it.");
+            await refuseUnchanged(copy);
             const user = knownAccount();
             if (user !== null && user !== copy.account) throw new SaveError("other_account", "Another StemHub account saves this file. Sign in with it, or choose a project of yours.");
-            await refuseUnchanged(copy);
             const request = {
                 projectFile,
                 message,

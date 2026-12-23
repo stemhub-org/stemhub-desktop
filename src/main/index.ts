@@ -93,7 +93,7 @@ function startCore(session: Session): void {
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
     });
-    opening.then(({ queue }) => powerMonitor.on("resume", () => queue.wake())).catch((error: unknown) => console.error("Couldn't open the saves:", error));
+    opening.then(({ wake }) => powerMonitor.on("resume", wake)).catch((error: unknown) => console.error("Couldn't open the saves:", error));
     closeBeforeQuitting(opening);
 }
 

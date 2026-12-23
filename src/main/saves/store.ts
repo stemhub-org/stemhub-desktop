@@ -59,6 +59,7 @@ export interface StoredSaves {
 
 const RECORD = ".json";
 const PARTIAL = ".part";
+const MAX_COPY_TRIES = 3;
 
 const diskFullOr = (error: unknown): unknown =>
     isDiskFull(error)
@@ -136,8 +137,7 @@ export class SaveStore {
         names.add(partial);
         const file = this.fileOf(partial);
         try {
-            // Takes no space where the disk can share the bytes of two files (APFS).
-            await copyFile(source, file, constants.COPYFILE_FICLONE);
+            await copyWhole(source, file);
         } catch (cause) {
             throw isNotTheFile(cause) ? diskFullOr(cause) : new FileUnreadable(source, { cause });
         }
@@ -193,6 +193,18 @@ export class SaveStore {
         this.lastTurn = turn.catch(() => undefined);
         return turn;
     }
+}
+
+/** Written meanwhile, a file would be copied half old, half new. */
+async function copyWhole(source: string, file: string): Promise<void> {
+    for (let tries = 0; tries < MAX_COPY_TRIES; tries += 1) {
+        const before = await stat(source, { bigint: true });
+        // Takes no space where the disk can share the bytes of two files (APFS).
+        await copyFile(source, file, constants.COPYFILE_FICLONE);
+        const after = await stat(source, { bigint: true });
+        if (before.size === after.size && before.mtimeNs === after.mtimeNs && before.ino === after.ino) return;
+    }
+    throw Object.assign(new Error(`${source} keeps changing.`), { code: "EBUSY" });
 }
 
 const nullIfGone = (error: unknown): null => {

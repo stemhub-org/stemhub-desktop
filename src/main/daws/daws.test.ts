@@ -52,3 +52,14 @@ describe("openProject", () => {
         expect(openPath).not.toHaveBeenCalled();
     });
 });
+
+describe("the names of new versions", () => {
+    it.each([
+        ["MyProj_2", { base: "MyProj", number: 2 }],
+        ["My_Proj_13", { base: "My_Proj", number: 13 }],
+        ["MyProj", null],
+        ["MyProj_02", null],
+        ["_2", null],
+        ["Beat_140", null],
+    ])("reads the name FL Studio gives a new version: %s", (name, expected) => expect(dawFor("Song.flp")!.newVersionName!(name)).toEqual(expected));
+});

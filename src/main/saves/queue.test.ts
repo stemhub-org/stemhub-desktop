@@ -8,54 +8,7 @@ import { ApiError, networkError, signedOutError } from "../api/errors";
 import type { Branch, NewVersion, Version } from "../api/schemas";
 import { projectWith } from "../daws/flStudio/testProject";
 import { WorkingCopies } from "../workingCopies";
-
-const ME = randomUUID();
-const PROJECT = randomUUID();
-const MAIN = randomUUID();
-
-/** A server with the backend's rules on history. */
-function fakeServer() {
-    const files = new Set<string>();
-    const branches = new Map<string, { name: string; start: string | null; by?: string }>([[MAIN, { name: "main", start: null }]]);
-    const versions = new Map<string, NewVersion & { branch: string }>();
-    const headOf = (branch: string) => [...versions.values()].findLast((version) => version.branch === branch)?.version_id ?? branches.get(branch)?.start ?? null;
-    const toBranch = (id: string) => ({ id, name: branches.get(id)!.name, start_version_id: branches.get(id)!.start, created_by: branches.get(id)!.by ?? null }) as Branch;
-    return {
-        files,
-        branches,
-        versions,
-        headOf,
-        messagesOf: (branch: string) => [...versions.values()].filter((version) => version.branch === branch).map(({ message }) => message),
-        /** Someone else saves on a branch. */
-        push(branch: string): string {
-            const version_id = randomUUID();
-            versions.set(version_id, { version_id, branch, message: "theirs" } as NewVersion & { branch: string });
-            return version_id;
-        },
-        checkMissing: vi.fn(async (_project: string, sha256s: readonly string[]) => sha256s.filter((sha256) => !files.has(sha256))),
-        uploadFile: vi.fn(async (_project: string, sha256: string, path: string, _signal?: AbortSignal) => {
-            readFileSync(path);
-            files.add(sha256);
-        }),
-        createVersion: vi.fn(async (branch: string, version: NewVersion) => {
-            if (!branches.has(branch)) throw new ApiError("refused", "Branch not found", { status: 404 });
-            if (!versions.has(version.version_id)) {
-                const parent = version.parent_version_id;
-                if (parent !== null && !versions.has(parent)) throw new ApiError("refused", "no such parent", { status: 400 });
-                if (headOf(branch) !== version.expected_head_version_id) throw new ApiError("outdated_save", "Someone saved", { status: 409 });
-                versions.set(version.version_id, { ...version, branch });
-            }
-            return { id: version.version_id, branch_id: branch } as Version;
-        }),
-        listBranches: vi.fn(async () => [...branches.keys()].map(toBranch)),
-        createBranch: vi.fn(async (_project: string, name: string, start: string | null) => {
-            if (start !== null && !versions.has(start)) throw new ApiError("refused", "no such start", { status: 400 });
-            const id = randomUUID();
-            branches.set(id, { name, start, by: ME });
-            return toBranch(id);
-        }),
-    };
-}
+import { fakeServer, MAIN, ME, PROJECT } from "./testServer";
 
 let root: string;
 let server: ReturnType<typeof fakeServer>;

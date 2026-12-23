@@ -1,7 +1,7 @@
 // @vitest-environment node
 // What the system can do with its signals: lose them, not tell which file, or stop.
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -31,7 +31,7 @@ const start = async (more: Partial<WatcherOptions> = {}) => {
     // The first look, before anything is saved.
     await sleep(100);
 };
-const expectSaved = () => vi.waitFor(() => expect(onSaved.mock.calls).toEqual([[song]]), 5000);
+const expectSaved = () => vi.waitFor(() => expect(onSaved.mock.calls).toEqual([[song, expect.any(Number)]]), 5000);
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "stemhub-signals-"));
@@ -55,6 +55,18 @@ describe("the system's signals", () => {
         writeFileSync(song, "project");
         await expectSaved();
         await sleep(300);
+        expect(onSaved).toHaveBeenCalledOnce();
+    });
+
+    it("tells of a known project it finds, however old", async () => {
+        const old = new Date(Date.now() - 86_400_000);
+        for (const file of [song, join(root, "Unknown.flp")]) {
+            writeFileSync(file, "project");
+            utimesSync(file, old, old);
+        }
+        await start({ isKnown: (file) => file === song, lookMs: 50 });
+        await expectSaved();
+        await sleep(200);
         expect(onSaved).toHaveBeenCalledOnce();
     });
 

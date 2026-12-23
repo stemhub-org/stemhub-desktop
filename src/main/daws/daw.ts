@@ -11,6 +11,9 @@ export interface DawModule {
     readonly backupFolders: readonly string[];
     /** Where its projects usually are, in the user's documents folder. They may not exist. */
     defaultFolders(documents: string): readonly string[];
+    /** For a project saved with "Save new version", whose name the DAW makes from the last one's:
+     * "Song_3" is number 3 of "Song". null for any other name. */
+    newVersionName?(name: string): { base: string; number: number } | null;
     /** null while the app can save its projects, but not look inside them. */
     readonly samples: SampleSupport | null;
 }

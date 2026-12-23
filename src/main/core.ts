@@ -3,14 +3,17 @@
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApiClient, type ApiClient } from "./api/client";
-import { ApiError, signedOutError } from "./api/errors";
+import { ApiError } from "./api/errors";
+import { AutoSave, isCheckedAtStart, SeenMark, type AutoSaveOptions } from "./autosave";
 import { DAWS } from "./daws";
 import { isInUse } from "./files/disk";
+import { isInside } from "./files/folderFiles";
 import { importPluginRecord, type ImportOptions } from "./pluginRecord";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
 import { SaveQueue, SaveStore, type QueueOptions } from "./saves";
 import type { Session } from "./session";
-import { ProjectWatcher, type WatcherOptions } from "./watch";
+import { openSignedInUsers, type SignedInUser, type SignedInUsers } from "./signedInUser";
+import { ProjectWatcher } from "./watch";
 import { WorkingCopies } from "./workingCopies";
 
 const IMPORT_RETRY_MS = 60_000;
@@ -28,16 +31,20 @@ export interface CoreOptions {
     sharedFolders: readonly string[];
     /** How long to wait before trying the import of the plugin's record again. */
     importRetryMs?: number;
-    /** A DAW saved a project, known or not. Without it, no folder is watched. */
-    onProjectSaved?: WatcherOptions["onSaved"];
+    /** The queue or the files waiting for their project changed. */
     onChange?: QueueOptions["onChange"];
     onSent?: QueueOptions["onSent"];
+    /** A save in the DAW became a version, sent or not yet. */
+    onAutoSaved?: AutoSaveOptions["onSaved"];
 }
 
 export interface Core {
     api: ApiClient;
     queue: SaveQueue;
+    autoSave: AutoSave;
     workingCopies: WorkingCopies;
+    /** Tries everything that waits again, as when the computer wakes up. */
+    wake(): void;
     /** Restores a version, and records what its project file holds: a save of it builds on this version. */
     restore(request: RestoreRequest, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
     /** Before the app quits: ends once the saves being copied are safe. */
@@ -49,30 +56,51 @@ export async function openCore(options: CoreOptions): Promise<Core> {
     const apiWith = (token: () => string | null) =>
         createApiClient({ baseUrl: options.apiUrl, appVersion: options.appVersion, token, onSignedOut: (refused) => session.refused(refused) });
     const api = apiWith(() => session.token);
-    const users = signedInUsers(session, apiWith);
+    const users = await openSignedInUsers(join(options.appData, "user.json"), session, apiWith);
     const workingCopies = await WorkingCopies.open(join(options.appData, "working-copies.json"));
     const store = new SaveStore(join(options.appData, "saves"));
     const queue = await SaveQueue.open({ store, workingCopies, ...users, documents, sharedFolders, onChange, onSent });
-    const watcher = options.onProjectSaved && new ProjectWatcher({
-        trees: () => DAWS.flatMap((daw) => daw.defaultFolders(documents)),
-        folders: () => workingCopies.list().map(({ file }) => dirname(file)),
-        onSaved: options.onProjectSaved,
+    const plugin = importer({ record: options.pluginRecord, workingCopies, signedIn: users.signedIn }, options.importRetryMs ?? IMPORT_RETRY_MS, () => autoSave.wake());
+    const trees = () => DAWS.flatMap((daw) => daw.defaultFolders(documents));
+    const seen = await SeenMark.open(join(options.appData, "seen.json"));
+    const autoSave = new AutoSave({
+        queue,
+        workingCopies,
+        ...users,
+        seen,
+        isWatched: (file) => trees().some((folder) => isInside(file, folder)),
+        isReady: () => !plugin.isRunning(),
+        onChange,
+        onSaved: options.onAutoSaved,
     });
-    const plugin = importer({ record: options.pluginRecord, workingCopies, signedIn: users.signedIn }, options.importRetryMs ?? IMPORT_RETRY_MS);
+    const watcher = new ProjectWatcher({
+        trees,
+        folders: () => workingCopies.list().map(({ file }) => dirname(file)),
+        onSaved: (file, modifiedMs) => autoSave.saved(file, modifiedMs),
+        since: seen.atStart,
+        isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),
+    });
     plugin.start();
-    session.onChange(() => {
+    const wake = () => {
         queue.wake();
+        autoSave.wake();
+    };
+    session.onChange(() => {
         plugin.start();
+        wake();
     });
 
     return {
         api,
         queue,
+        autoSave,
         workingCopies,
-        close() {
+        wake,
+        async close() {
             plugin.stop();
-            watcher?.close();
-            return queue.close();
+            watcher.close();
+            await autoSave.close();
+            await queue.close();
         },
         async restore(request, { signal, onProgress } = {}) {
             const { account } = await users.signedIn();
@@ -87,15 +115,16 @@ export async function openCore(options: CoreOptions): Promise<Core> {
                 sha256: restored.projectSha256,
                 approved_outside: [],
             });
-            void watcher?.check();
+            void watcher.check();
             return restored;
         },
     };
 }
 
 /** Imports the plugin's record for the user signed in, trying again while the server can't be reached. */
-function importer(options: ImportOptions, retryMs: number): { start(): void; stop(): void } {
+function importer(options: ImportOptions, retryMs: number, onEnd: () => void): { start(): void; stop(): void; isRunning(): boolean } {
     let running = new AbortController();
+    let isRunning = false;
     const run = async (signal: AbortSignal) => {
         while (!signal.aborted) {
             try {
@@ -114,34 +143,18 @@ function importer(options: ImportOptions, retryMs: number): { start(): void; sto
     const stop = () => running.abort();
     return {
         stop,
+        isRunning: () => isRunning,
         start() {
             stop();
             running = new AbortController();
-            void run(running.signal);
+            const { signal } = running;
+            isRunning = true;
+            void run(signal).then(() => {
+                // Another one took over.
+                if (signal.aborted) return;
+                isRunning = false;
+                onEnd();
+            });
         },
     };
-}
-
-interface SignedInUser {
-    token: string;
-    account: string;
-    api: ApiClient;
-}
-
-/** Who is signed in, asked once per sign-in. */
-function signedInUsers(session: CoreOptions["session"], apiWith: (token: () => string | null) => ApiClient): { signedIn(): Promise<SignedInUser>; knownAccount(): string | null } {
-    let known: SignedInUser | null = null;
-    const signedIn = async (): Promise<SignedInUser> => {
-        const { token } = session;
-        if (token === null) throw signedOutError();
-        if (known?.token === token) return known;
-        // Never goes on with the next user's session.
-        const api = apiWith(() => (session.token === token ? token : null));
-        const { id: account } = await api.me();
-        // Someone else signed in meanwhile.
-        if (session.token !== token) return signedIn();
-        known = { token, account, api };
-        return known;
-    };
-    return { signedIn, knownAccount: () => (known !== null && known.token === session.token ? known.account : null) };
 }

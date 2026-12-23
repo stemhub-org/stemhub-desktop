@@ -1,0 +1,398 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AutoSave, isCheckedAtStart, SeenMark, type AutoSaveOptions } from ".";
+import { networkError, signedOutError } from "../api/errors";
+import { isInside } from "../files/folderFiles";
+import { SaveQueue, SaveStore } from "../saves";
+import { fakeServer, MAIN, ME, PROJECT } from "../saves/testServer";
+import { WorkingCopies } from "../workingCopies";
+
+let root: string;
+let server: ReturnType<typeof fakeServer>;
+let copies: WorkingCopies;
+let queue: SaveQueue;
+let auto: AutoSave;
+let account: string;
+let seen: SeenMark;
+const onSaved = vi.fn();
+
+const write = (path: string, content: string) => {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    return file;
+};
+const open = async (more: Partial<AutoSaveOptions> = {}) => {
+    copies = await WorkingCopies.open(join(root, "working-copies.json"));
+    const users = { signedIn: async () => ({ account, api: server }), knownAccount: () => account };
+    queue = await SaveQueue.open({ store: new SaveStore(join(root, "saves")), workingCopies: copies, documents: root, retryDelays: [1], ...users });
+    seen = await SeenMark.open(join(root, "seen.json"));
+    auto = new AutoSave({ queue, workingCopies: copies, seen, isWatched: (file) => isInside(file, join(root, "Projects")), retryMs: 20, onSaved, ...users, ...more });
+};
+const close = async () => {
+    await auto.close();
+    await queue.close();
+};
+/** The DAW saves. */
+const save = (path: string, content: string) => {
+    const file = write(path, content);
+    auto.saved(file, statSync(file).mtimeMs);
+    return file;
+};
+const settled = () =>
+    vi.waitFor(() => {
+        expect(auto.list().filter(({ state }) => state !== "unsure")).toEqual([]);
+        expect(queue.list()).toEqual([]);
+    }, 5000);
+/** Each branch's name, and how many versions it has, by project. */
+const history = () =>
+    [...server.projects.values()].map(({ id, name }) => [
+        name,
+        ...[...server.branches].filter(([, { project = PROJECT }]) => project === id).map(([branch, { name: branchName }]) => `${branchName.replace(/ .*/, " (new)")}: ${server.messagesOf(branch).length}`),
+    ]);
+/** Known already, with one version. */
+const known = async (path: string, content = "first") => {
+    const file = write(path, content);
+    await copies.set({ file, account: ME, project_id: PROJECT, branch_id: MAIN, version_id: null, sha256: null, approved_outside: [] });
+    auto.saved(file, statSync(file).mtimeMs);
+    await settled();
+    return file;
+};
+
+beforeEach(async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-auto-")));
+    server = fakeServer();
+    account = ME;
+    await open();
+});
+afterEach(async () => {
+    await close();
+    onSaved.mockReset();
+    rmSync(root, { recursive: true, force: true });
+});
+
+describe("a project the app knows", () => {
+    it("gets a version for each save that changed something", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        save("Projects/Night Drive.flp", "second");
+        await settled();
+        auto.saved(file, statSync(file).mtimeMs);
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 2"]]);
+        expect(onSaved).toHaveBeenCalledTimes(2);
+        expect(onSaved.mock.calls[1]![0]).toMatchObject({ newProject: null, save: { project_file: file } });
+    });
+
+    it("is saved at once, even while the server doesn't answer about another file", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        server.listProjects.mockReturnValueOnce(new Promise(() => undefined));
+        save("Projects/Other.flp", "other");
+        await vi.waitFor(() => expect(server.listProjects).toHaveBeenCalled());
+        save("Projects/Night Drive.flp", "second");
+        await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+        expect(copies.find(file)?.sha256).not.toBeNull();
+    });
+
+    it("says why it can't be saved, until it can", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        account = randomUUID();
+        save("Projects/Night Drive.flp", "second");
+        await vi.waitFor(() => expect(auto.list()).toEqual([{ file, state: "waiting", candidates: [], problem: expect.stringMatching(/Another StemHub account/) }]));
+        account = ME;
+        auto.wake();
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 2"]]);
+    });
+});
+
+describe("a file it doesn't know", () => {
+    it("becomes a new project, in a watched folder", async () => {
+        const file = save("Projects/untitled 7.flp", "idea");
+        await settled();
+        save("Projects/untitled 7.flp", "better idea");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 0"], ["untitled 7", "main: 2"]]);
+        expect(onSaved.mock.calls.map(([{ newProject }]) => newProject?.name)).toEqual(["untitled 7", undefined]);
+        expect(copies.find(file)).toMatchObject({ account: ME });
+    });
+
+    it("is left alone anywhere else", async () => {
+        save("Desktop/Private.flp", "mine");
+        await settled();
+        expect(server.createProject).not.toHaveBeenCalled();
+        expect(auto.list()).toEqual([]);
+    });
+
+    it("goes on with a project it is a copy of", async () => {
+        await known("Projects/Night Drive.flp");
+        const copy = join(root, "Desktop", "Copy.flp");
+        mkdirSync(dirname(copy));
+        copyFileSync(join(root, "Projects", "Night Drive.flp"), copy);
+        auto.saved(copy, statSync(copy).mtimeMs);
+        await settled();
+        expect(copies.find(copy)?.project_id).toBe(PROJECT);
+        expect(history()).toEqual([["Night Drive", "main: 1"]]);
+        save("Desktop/Copy.flp", "changed");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 2"]]);
+        // The first file is now behind: nothing is put over the copy's version.
+        save("Projects/Night Drive.flp", "changed too");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 2", "main (new): 1"]]);
+    });
+
+    it("goes on with the project it is a new version of", async () => {
+        await known("Projects/Night Drive.flp");
+        save("Projects/Night Drive_2.flp", "second");
+        save("Projects/night drive_3.flp", "third");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 3"]]);
+    });
+
+    it("follows a new project saved again under its next name, even before the first is sent", async () => {
+        save("Projects/Idea.flp", "one");
+        save("Projects/Idea_2.flp", "two");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 0"], ["Idea", "main: 2"]]);
+    });
+
+    it("goes on with the project of its name that has this very file", async () => {
+        await known("Projects/Night Drive.flp");
+        for (let i = 0; i < 120; i += 1) server.push(MAIN);
+        rmSync(join(root, "working-copies.json"));
+        await close();
+        // Another computer.
+        await open();
+        const file = save("Projects/night drive.flp", "first");
+        await settled();
+        expect(copies.find(file)).toMatchObject({ project_id: PROJECT, branch_id: MAIN });
+        expect(copies.find(file)?.version_id).toBe([...server.versions.keys()][0]);
+        expect(server.createProject).not.toHaveBeenCalled();
+    });
+
+    it("uses the empty project a network cut left", async () => {
+        const id = randomUUID();
+        server.projects.set(id, { id, name: "Idea", owner_id: ME });
+        server.branches.set(randomUUID(), { name: "main", start: null, project: id });
+        save("Projects/Idea.flp", "one");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 0"], ["Idea", "main: 1"]]);
+    });
+
+    it("waits for the network, then goes in order", async () => {
+        server.listProjects.mockRejectedValueOnce(networkError("offline")).mockRejectedValueOnce(networkError("offline"));
+        const file = save("Projects/Idea.flp", "one");
+        await vi.waitFor(() => expect(auto.list()).toEqual([{ file, state: "waiting", candidates: [], problem: "Can't reach the StemHub server." }]));
+        save("Projects/Idea_2.flp", "two");
+        await settled();
+        expect(server.projects.size).toBe(2);
+        expect(history()[1]).toEqual(["Idea", "main: 2"]);
+    });
+
+    it("goes on with its project offline too", async () => {
+        await known("Projects/Night Drive.flp");
+        await close();
+        await open({ signedIn: () => Promise.reject(networkError("offline")) });
+        save("Projects/Night Drive_2.flp", "second");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 2"]]);
+    });
+
+    it("waits for a sign-in, and for the plugin's projects", async () => {
+        await close();
+        let isReady = false;
+        const signedIn = vi.fn(async () => ({ account, api: server })).mockRejectedValueOnce(signedOutError());
+        await open({ isReady: () => isReady, signedIn, retryMs: 60_000 });
+        save("Projects/Idea.flp", "one");
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/plugin/));
+        expect(signedIn).not.toHaveBeenCalled();
+        isReady = true;
+        auto.wake();
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/signed out/));
+        auto.wake();
+        await settled();
+        expect(history()[1]).toEqual(["Idea", "main: 1"]);
+    });
+
+    it("is forgotten once it is gone", async () => {
+        await close();
+        await open({ retryMs: 60_000 });
+        server.listProjects.mockRejectedValueOnce(networkError("offline"));
+        const file = save("Projects/Idea.flp", "one");
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).not.toBeNull());
+        renameSync(file, join(root, "Projects", "Renamed.flp"));
+        auto.wake();
+        await settled();
+        expect(server.createProject).not.toHaveBeenCalled();
+    });
+});
+
+describe("a file it isn't sure about", () => {
+    const asked = async () => {
+        await vi.waitFor(() => expect(auto.list()[0]?.state).toBe("unsure"));
+        return auto.list()[0]!;
+    };
+
+    it.each([
+        ["Projects/Night Drive final.flp", "a longer name"],
+        ["Projects/Night Drive_140.flp", "a number that doesn't follow"],
+        ["Elsewhere/Night Drive.flp", "the name of a project"],
+    ])("asks about %s: %s", async (path) => {
+        await known("Projects/Night Drive.flp");
+        const file = save(path, "changed");
+        const from = path.startsWith("Projects") ? join(root, "Projects", "Night Drive.flp") : null;
+        expect(await asked()).toEqual({ file, state: "unsure", problem: null, candidates: [{ projectId: PROJECT, projectName: "Night Drive", from }] });
+        expect(history()).toEqual([["Night Drive", "main: 1"]]);
+        // Saved again meanwhile: the answer saves it as it is now.
+        save(path, "changed again");
+        await expect(auto.answer(file, randomUUID())).rejects.toThrow("no such project");
+        await auto.answer(file, PROJECT);
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 2"]]);
+        expect(onSaved).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks about a project renamed in its folder, and can make it a new one", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        renameSync(file, join(root, "Projects", "Sunrise.flp"));
+        const renamed = save("Projects/Sunrise.flp", "changed");
+        expect((await asked()).candidates).toHaveLength(1);
+        await auto.answer(renamed, null);
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 1"], ["Sunrise", "main: 1"]]);
+    });
+
+    it("doesn't ask for names that only look alike", async () => {
+        await known("Projects/Night Drive.flp");
+        save("Projects/Night Driver.flp", "another song");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 1"], ["Night Driver", "main: 1"]]);
+    });
+
+    it("never puts a file of unknown origin over someone else's version", async () => {
+        server.push(MAIN);
+        const file = save("Projects/Night Drive.flp", "old");
+        await asked();
+        await auto.answer(file, PROJECT);
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 1", "main (new): 1"]]);
+    });
+
+    it("asks before sending a project saved while the app was closed", async () => {
+        const file = write("Projects/Idea.flp", "one");
+        const before = new Date(Date.now() - 3_600_000);
+        utimesSync(file, before, before);
+        auto.saved(file, before.getTime());
+        expect(await asked()).toMatchObject({ candidates: [] });
+        expect(server.createProject).not.toHaveBeenCalled();
+        await auto.answer(file, null);
+        await settled();
+        expect(history()[1]).toEqual(["Idea", "main: 1"]);
+    });
+
+    it("makes one project, however many times the network is cut", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        rmSync(file);
+        const other = save("Projects/Night Drive final.flp", "another song");
+        await asked();
+        for (let i = 0; i < 3; i += 1) server.listBranches.mockRejectedValueOnce(networkError("offline"));
+        await auto.answer(other, null);
+        await settled();
+        expect(server.createProject).toHaveBeenCalledOnce();
+    });
+
+    it("never takes two songs of the same name for one, even while the first isn't sent", async () => {
+        server.checkMissing.mockRejectedValue(networkError("offline"));
+        save("Projects/a/Idea.flp", "a song");
+        await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+        const other = save("Projects/b/Idea.flp", "another song");
+        expect((await asked()).candidates).toHaveLength(1);
+        expect(copies.find(other)).toBeNull();
+    });
+
+    it("never takes a project just made for another song, nor another user's", async () => {
+        await close();
+        await open({ retryMs: 60_000 });
+        const file = await known("Projects/a/Night Drive.flp");
+        rmSync(file);
+        const first = save("Projects/a/Idea.flp", "a song");
+        await asked();
+        server.listBranches.mockRejectedValueOnce(networkError("offline"));
+        await auto.answer(first, null);
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/reach/));
+        const other = save("Projects/b/Idea.flp", "another song");
+        await vi.waitFor(() => expect(auto.list().find((one) => one.file === other)?.state).toBe("unsure"));
+        const made = [...server.projects.values()].at(-1)!;
+        server.projects.set(made.id, { ...made, owner_id: randomUUID() });
+        made.owner_id = randomUUID();
+        auto.wake();
+        await settled();
+        expect(copies.find(first)?.project_id).not.toBe(made.id);
+        expect(server.createProject).toHaveBeenCalledTimes(2);
+    });
+
+    it("no longer asks once the file is known", async () => {
+        await known("Projects/Night Drive.flp");
+        const file = save("Projects/Night Drive final.flp", "changed");
+        await asked();
+        // By the plugin's record.
+        await copies.add({ ...copies.find(join(root, "Projects", "Night Drive.flp"))!, file });
+        auto.wake();
+        await settled();
+        expect(auto.list()).toEqual([]);
+        expect(history()).toEqual([["Night Drive", "main: 2"]]);
+    });
+});
+
+describe("the files checked at each start", () => {
+    it.each([
+        ["one with a save to compare it with", { version_id: "v", sha256: "s" }, true],
+        ["one whose first save was discarded", { version_id: null, sha256: null }, false],
+        ["one the plugin saved, changed since", { version_id: "v", sha256: null }, false],
+    ])("%s: %#", (_name, held, expected) => {
+        expect(isCheckedAtStart({ file: "/Song.flp", account: ME, project_id: PROJECT, branch_id: MAIN, approved_outside: [], ...held })).toBe(expected);
+    });
+
+    it("no unknown one", () => expect(isCheckedAtStart(null)).toBe(false));
+});
+
+describe("the mark of the saves seen", () => {
+    const markAfter = async (minutes: number) => {
+        const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + minutes * 60_000);
+        const set = vi.spyOn(seen, "set");
+        await auto.close();
+        now.mockRestore();
+        return set.mock.calls.at(-1)?.[0] ?? null;
+    };
+
+    it("stays before a save that isn't made yet, and still while the app starts", async () => {
+        const savedAt = Date.now();
+        server.listProjects.mockRejectedValue(networkError("offline"));
+        save("Projects/Idea.flp", "one");
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).not.toBeNull());
+        expect(await markAfter(1)).toBeNull();
+        expect(await markAfter(10)).toBeLessThanOrEqual(savedAt + 1000);
+    });
+
+    it("follows the time once everything is saved", async () => {
+        await known("Projects/Night Drive.flp");
+        const start = Date.now();
+        expect(await markAfter(10)).toBeGreaterThan(start + 7 * 60_000);
+    });
+
+    it("starts now at the first run, or when it can't be read", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const start = Date.now();
+        writeFileSync(join(root, "mark.json"), "not json");
+        expect((await SeenMark.open(join(root, "mark.json"))).atStart).toBeGreaterThanOrEqual(start);
+        expect(logged).toHaveBeenCalledOnce();
+        const mark = await SeenMark.open(join(root, "mark.json"));
+        await mark.set(5);
+        expect((await SeenMark.open(join(root, "mark.json"))).atStart).toBe(5);
+        logged.mockRestore();
+    });
+});
