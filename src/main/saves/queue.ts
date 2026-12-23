@@ -136,7 +136,9 @@ export class SaveQueue {
             };
             const prepared = await prepareSave(request, { store, documents, sharedFolders, signal, onProgress });
             this.items = [...this.items, toItem(prepared.save)];
-            await workingCopies.set(holding(copy, prepared.save));
+            // Stopped while it was copied: it stays so.
+            const { stopped } = workingCopies.find(projectFile) ?? copy;
+            await workingCopies.set({ ...holding(copy, prepared.save), ...(stopped !== undefined && { stopped }) });
             this.nudge();
             return prepared;
         });

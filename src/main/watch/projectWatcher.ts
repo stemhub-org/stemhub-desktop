@@ -1,7 +1,8 @@
 // Notices when a DAW has saved a project, in the folders projects are in.
 import { join } from "node:path";
+import { driveOf } from "../files/drives";
 import { pathKey } from "../files/manifest";
-import { driveOf, FolderWatch } from "./folderWatch";
+import { FolderWatch } from "./folderWatch";
 import { isProjectSaved, projectsIn, type FileState } from "./projectFiles";
 import { whenWritten, type Patience } from "./written";
 

@@ -41,7 +41,7 @@ const onMe = vi.fn();
 const onProjects = vi.fn();
 const onAutoSaved = vi.fn();
 const open = () =>
-    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, sharedFolders: [join(root, "Desktop")] });
+    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, sharedFolders: [join(root, "Desktop")] });
 
 beforeEach(async () => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-core-")));
@@ -52,6 +52,7 @@ beforeEach(async () => {
         const token = headers.get("Authorization");
         if (path === "/auth/me") await onMe();
         if (token === "Bearer other" && path === "/auth/me") return Response.json({ id: OTHER, username: "other", email: "other@example.com" });
+        if (token === "Bearer other" && path === "/projects/") return Response.json([]);
         if (path.endsWith("/check-missing")) checks(token);
         if (token !== "Bearer good") return Response.json({ detail: "no" }, { status: 401 });
         if (path === "/auth/me") return Response.json({ id: ids.user, username: "me", email: "me@example.com" });
@@ -87,6 +88,14 @@ describe("the app core", () => {
             approved_outside: [],
         });
         await expect(core.queue.save({ projectFile, message: null })).rejects.toMatchObject({ kind: "unchanged" });
+    });
+
+    it("makes no version of a restored copy of a project the user stopped", async () => {
+        session.save("good", { remember: false });
+        const stopped = { account: ids.user, project_id: ids.project, branch_id: ids.branch, version_id: null, sha256: null, approved_outside: [], stopped: true };
+        await core.workingCopies.set({ ...stopped, file: join(root, "Lost.flp") });
+        const { projectFile } = await core.restore({ projectId: ids.project, versionId: ids.version, parentFolder: join(root, "Restored") });
+        expect(core.workingCopies.find(projectFile)?.stopped).toBe(true);
     });
 
     it("sends what waits as soon as the user signs in, and forgets a refused session", async () => {
@@ -130,7 +139,7 @@ describe("the app core", () => {
         onProjects.mockResolvedValueOnce(Response.json({ detail: "down" }, { status: 503 })).mockResolvedValue(Response.json([{ id: ids.project, name: "Song", owner_id: ids.user }]));
         session.save("good", { remember: false });
         await vi.waitFor(() => expect(core.workingCopies.find(file)).toMatchObject({ account: ids.user, version_id: ids.version }));
-        expect(onProjects).toHaveBeenCalledTimes(2);
+        expect(onProjects.mock.calls.length).toBeGreaterThanOrEqual(2);
         await expect(core.queue.save({ projectFile: file, message: null })).rejects.toMatchObject({ kind: "unchanged" });
     });
 

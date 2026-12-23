@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { driveOf } from "./folderWatch";
+import { driveOf } from "../files/drives";
 import { ProjectWatcher, type WatcherOptions } from "./projectWatcher";
 
 type Listener = (event: string, path: string | null) => void;

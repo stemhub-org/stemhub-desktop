@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type OpenDialogOptions, type Tray } from "electron";
 import { trustSystemCertificates } from "./certificates";
 import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
@@ -9,6 +9,7 @@ import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
+import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
 import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, isAppUrl, rendererFile } from "./routes";
 import { BOX_WIDTH, boxBounds, serveSaveBox, type SaveBox } from "./saveBox";
 import { Session } from "./session";
@@ -120,6 +121,30 @@ function openFrame(autoSave: () => AutoSaveStatus | null): WindowFrame {
     });
 }
 
+/** What the user chooses in the system's own window. */
+async function choose(title: string, more: OpenDialogOptions): Promise<string | null> {
+    // macOS has no title there, but shows a message.
+    const options = { ...more, title, message: title };
+    const { filePaths } = await (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options));
+    return filePaths[0] ?? null;
+}
+
+const DIALOGS: Dialogs = {
+    chooseFolder: () => choose("Choose the folder your projects are in", { buttonLabel: "Add folder", properties: ["openDirectory"] }),
+    chooseFile: ({ extensions, dawName }) => choose("Find the project file", { properties: ["openFile"], filters: [{ name: dawName, extensions: [...extensions] }] }),
+};
+
+/** The Local home. */
+const openProjects = (projects: () => Core["projects"] | null): ServedProjects =>
+    serveProjects({
+        ipc: ipcMain,
+        appOrigin: PAGES_ORIGIN,
+        send: (channel) => mainWindow?.webContents.send(channel),
+        projects,
+        dialogs: DIALOGS,
+        openPath: (file) => shell.openPath(file),
+    });
+
 const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
 
 /** undefined: the page it is on. */
@@ -163,8 +188,9 @@ function startCore(session: Session): void {
     let box: SaveBox | null = null;
     let menu: Menu | null = null;
     let lastSave: LastSaveKeeper | null = null;
-    let autoSave: Core["autoSave"] | null = null;
-    const frame = openFrame(() => autoSave && { pausedUntil: autoSave.pausedUntil });
+    let opened: Core | null = null;
+    const frame = openFrame(() => opened && { pausedUntil: opened.autoSave.pausedUntil });
+    const projects = openProjects(() => opened?.projects ?? null);
     // Even if the rest fails to start: with no window open, it is the only way to the app.
     const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
     icon = shown;
@@ -174,11 +200,13 @@ function startCore(session: Session): void {
         appVersion: app.getVersion(),
         appData: app.getPath("userData"),
         documents: app.getPath("documents"),
+        home: app.getPath("home"),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
         onChange: () => {
             menu?.refresh();
             frame.refresh();
+            projects.changed();
         },
         onAutoSaved: (saved) => {
             lastSave?.saved(saved);
@@ -192,8 +220,9 @@ function startCore(session: Session): void {
     opening
         .then((core) => {
             powerMonitor.on("resume", core.wake);
-            autoSave = core.autoSave;
+            opened = core;
             frame.refresh();
+            projects.changed();
             const last = keepLastSave(core.nameOf, () => menu?.refresh());
             lastSave = last;
             const setMessage: Core["setMessage"] = async (versionId, message) => {

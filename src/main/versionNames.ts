@@ -15,10 +15,20 @@ export interface VersionName {
 
 type SignedIn = () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listVersions"> }>;
 
-export function versionNames(signedIn: SignedIn): { nameOf(save: Save, queued: readonly Save[]): Promise<VersionName> } {
+export interface VersionNames {
+    nameOf(save: Save, queued: readonly Save[]): Promise<VersionName>;
+    /** Of any version of a branch, sent or not. null when it can't be known. */
+    numberOf(branchId: string, versionId: string, queued: readonly Save[]): Promise<number | null>;
+    /** The same, without asking the server. */
+    knownNumber(branchId: string, versionId: string): number | null;
+}
+
+export function versionNames(signedIn: SignedIn): VersionNames {
     const projects = new Map<string, string>();
     const numbers = new Map<string, number>();
     const keyOf = (branchId: string, versionId: string) => `${branchId}:${versionId}`;
+
+    const knownNumber = (branchId: string, versionId: string) => numbers.get(keyOf(branchId, versionId)) ?? null;
 
     const count = async (branchId: string): Promise<void> => {
         const { api } = await signedIn();
@@ -64,6 +74,13 @@ export function versionNames(signedIn: SignedIn): { nameOf(save: Save, queued: r
             ]);
             return { projectName, number };
         },
+        async numberOf(branchId, versionId, queued) {
+            const save = queued.find(({ version }) => version.version_id === versionId);
+            const counted = save ? numberOf(save, queued) : knownNumber(branchId, versionId) === null ? count(branchId) : null;
+            await counted?.catch(orElse(null));
+            return knownNumber(branchId, versionId);
+        },
+        knownNumber,
     };
 }
 

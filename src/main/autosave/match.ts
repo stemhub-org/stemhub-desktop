@@ -3,7 +3,7 @@
 import { readdir } from "node:fs/promises";
 import { basename, dirname, parse, resolve } from "node:path";
 import type { ApiClient } from "../api/client";
-import type { Branch } from "../api/schemas";
+import type { Branch, Project } from "../api/schemas";
 import { dawFor } from "../daws";
 import { pathKey } from "../files/manifest";
 import { readVersionFiles } from "../restores/versionFiles";
@@ -17,6 +17,8 @@ const MAX_PROJECT_NAME = 255;
 export interface Candidate {
     projectId: string;
     projectName: string;
+    /** Someone else's: they chose its name, and will get the file. */
+    isShared: boolean;
     /** The project's file on this computer that this one looks like, if any. */
     from: string | null;
 }
@@ -51,7 +53,10 @@ export function matchHere({ file, sha256 }: UnknownFile, copies: readonly Workin
         const isSameKind = pathKey(parse(copy.file).ext) === pathKey(parse(file).ext);
         return folderKey(copy.file) === folderKey(file) && isSameKind && pathKey(other.base) === pathKey(base) && other.number === number - 1;
     };
-    const known = copies.find((copy) => copy.sha256 === sha256) ?? copies.find(isPrevious);
+    // One the user stopped passes that on, unless another is still followed.
+    const [followed, stopped] = [copies.filter((copy) => !copy.stopped), copies.filter((copy) => copy.stopped)];
+    const inOrder = [...followed, ...stopped];
+    const known = inOrder.find((copy) => copy.sha256 === sha256) ?? inOrder.find(isPrevious);
     return known ? { ...known, file } : null;
 }
 
@@ -72,11 +77,12 @@ export async function matchOnline(
         const place = await placeIn(project.id, sha256, isFree, api);
         if (place) return { kind: "sure", copy: { file, account, project_id: project.id, ...place, sha256: place.version_id && sha256, approved_outside: [] } };
     }
+    const candidate = ({ id, name, owner_id }: Project, from: string | null): Candidate => ({ projectId: id, projectName: name, isShared: owner_id !== account, from });
     const lookAlikes = (await alikeIn(file, copies)).flatMap((copy): Candidate[] => {
         const project = projects.find(({ id }) => id === copy.project_id);
-        return project ? [{ projectId: project.id, projectName: project.name, from: copy.file }] : [];
+        return project ? [candidate(project, copy.file)] : [];
     });
-    const all = [...lookAlikes, ...named.map(({ id, name }) => ({ projectId: id, projectName: name, from: null }))];
+    const all = [...lookAlikes, ...named.map((project) => candidate(project, null))];
     const candidates = all.filter(({ projectId }, index) => all.findIndex((other) => other.projectId === projectId) === index);
     return candidates.length > 0 ? { kind: "unsure", candidates } : { kind: "none" };
 }
@@ -116,7 +122,7 @@ export async function copyFor(
     { account, api }: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions"> },
 ): Promise<WorkingCopy> {
     const source = from === null ? null : workingCopies.find(from);
-    if (source?.project_id === projectId && source.account === account) return { ...source, file };
+    if (source?.project_id === projectId && source.account === account) return { ...source, file, stopped: false };
     const main = mainOf(await api.listBranches(projectId));
     if (!main) throw new Error("This project has no branch to save on.");
     const [latest] = await api.listVersions(main.id, { limit: 1 });

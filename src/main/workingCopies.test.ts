@@ -41,6 +41,18 @@ describe("WorkingCopies", () => {
         expect(copies.find("/me/x/../cafe\u0301/song.flp")?.file).toBe("/me/Caf\u00e9/Song.flp");
     });
 
+    it("follows a file the user moved", async () => {
+        const copies = await WorkingCopies.open(record);
+        for (const file of ["/me/Old/Song.flp", "/me/Lost/Song.flp", "/me/Other.flp"]) await copies.set(copy(file, { sha256: file }));
+        await copies.move("/me/Old/Song.flp", "/me/New/Song.flp");
+        expect(copies.list().map(({ file, sha256 }) => [file, sha256])).toEqual([["/me/Other.flp", "/me/Other.flp"], ["/me/Lost/Song.flp", "/me/Lost/Song.flp"], ["/me/New/Song.flp", "/me/Old/Song.flp"]]);
+        await copies.move("/me/New/Song.flp", "/me/new/song.flp");
+        expect(copies.list()).toHaveLength(3);
+        // Known by itself: it holds another version than the lost one.
+        await copies.move("/me/Lost/Song.flp", "/me/Other.flp");
+        expect(copies.list().map(({ file, sha256 }) => [file, sha256])).toEqual([["/me/Other.flp", "/me/Other.flp"], ["/me/new/song.flp", "/me/Old/Song.flp"]]);
+    });
+
     it("keeps the last 1000, and every change made at once", async () => {
         record = join(folder, "copies.json");
         const known = Array.from({ length: 995 }, (_, index) => copy(`/me/${995 - index}.flp`));

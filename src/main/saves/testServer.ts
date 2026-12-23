@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { vi } from "vitest";
 import { ApiError } from "../api/errors";
-import type { Branch, NewVersion, Project, Version } from "../api/schemas";
+import type { Activity, Branch, NewVersion, Project, Version } from "../api/schemas";
 
 export const ME = randomUUID();
 export const PROJECT = randomUUID();
@@ -13,8 +13,11 @@ export function fakeServer() {
     const files = new Set<string>();
     const branches = new Map<string, { name: string; start: string | null; by?: string; project?: string }>([[MAIN, { name: "main", start: null }]]);
     const projects = new Map<string, Project>([[PROJECT, { id: PROJECT, name: "Night Drive", owner_id: ME }]]);
-    const versions = new Map<string, NewVersion & { branch: string; by?: string }>();
+    const versions = new Map<string, NewVersion & { branch: string; by?: string; at: string }>();
     const headOf = (branch: string) => [...versions.values()].findLast((version) => version.branch === branch)?.version_id ?? branches.get(branch)?.start ?? null;
+    const now = () => new Date().toISOString();
+    const toVersion = ({ version_id: id, branch, manifest, by, at, message, parent_version_id = null }: NewVersion & { branch: string; by?: string; at: string }) =>
+        ({ id, branch_id: branch, manifest_json: manifest, created_by: by ?? null, created_at: at, message, parent_version_id }) as Version;
     const toBranch = (id: string) => ({ id, name: branches.get(id)!.name, start_version_id: branches.get(id)!.start, created_by: branches.get(id)!.by ?? null }) as Branch;
     return {
         files,
@@ -24,9 +27,9 @@ export function fakeServer() {
         headOf,
         messagesOf: (branch: string) => [...versions.values()].filter((version) => version.branch === branch).map(({ message }) => message),
         /** Someone else saves on a branch. */
-        push(branch: string): string {
+        push(branch: string, more: { by?: string; manifest?: unknown; at?: string } = {}): string {
             const version_id = randomUUID();
-            versions.set(version_id, { version_id, branch, message: "theirs" } as NewVersion & { branch: string });
+            versions.set(version_id, { version_id, branch, parent_version_id: headOf(branch), message: "theirs", at: now(), ...more } as NewVersion & { branch: string; at: string });
             return version_id;
         },
         checkMissing: vi.fn(async (_project: string, sha256s: readonly string[]) => sha256s.filter((sha256) => !files.has(sha256))),
@@ -40,10 +43,10 @@ export function fakeServer() {
                 const parent = version.parent_version_id;
                 if (parent !== null && !versions.has(parent)) throw new ApiError("refused", "no such parent", { status: 400 });
                 if (headOf(branch) !== version.expected_head_version_id) throw new ApiError("outdated_save", "Someone saved", { status: 409 });
-                versions.set(version.version_id, { ...version, branch, by: ME });
+                versions.set(version.version_id, { ...version, branch, by: ME, at: now() });
             }
             // As it was made: sent again, a version doesn't change.
-            return { id: version.version_id, branch_id: branch, message: versions.get(version.version_id)!.message } as Version;
+            return toVersion(versions.get(version.version_id)!);
         }),
         listBranches: vi.fn(async (project: string) => [...branches].filter(([, branch]) => (branch.project ?? PROJECT) === project).map(([id]) => toBranch(id))),
         updateMessage: vi.fn(async (id: string, message: string | null) => {
@@ -55,8 +58,12 @@ export function fakeServer() {
         listVersions: vi.fn(async (branch: string, { limit, before }: { limit: number; before?: string }) => {
             const newest = [...versions.values()].filter((version) => version.branch === branch).toReversed();
             const from = before ? newest.findIndex(({ version_id }) => version_id === before) + 1 : 0;
-            return newest.slice(from, from + limit).map(({ version_id, manifest, by }) => ({ id: version_id, branch_id: branch, manifest_json: manifest, created_by: by ?? null }) as Version);
+            return newest.slice(from, from + limit).map(toVersion);
         }),
+        /** Everyone is called Maya. */
+        listActivity: vi.fn(async (_project: string, _limit: number) =>
+            [...versions.values()].map(({ version_id: id, by }) => ({ type: "version_saved", actor: by ? { id: by, username: "Maya" } : null, version: { id } }) as Activity),
+        ),
         listProjects: vi.fn(async () => [...projects.values()]),
         createProject: vi.fn(async (name: string) => {
             const project = { id: randomUUID(), name, owner_id: ME };

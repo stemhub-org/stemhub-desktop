@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./api/client";
-import { networkError } from "./api/errors";
+import { networkError, signedOutError } from "./api/errors";
 import { openSignedInUsers } from "./signedInUser";
 
 const ME = randomUUID();
@@ -46,6 +46,17 @@ describe("the user signed in", () => {
         session.token = null;
         expect(users.knownAccount()).toBeNull();
         await expect(users.signedIn()).rejects.toMatchObject({ kind: "signed_out" });
+    });
+
+    it("is the next one, when they sign in before the server answers", async () => {
+        const users = await open();
+        const next = randomUUID();
+        me.mockImplementationOnce(async () => {
+            session.token = "second";
+            throw signedOutError(401);
+        });
+        me.mockResolvedValue({ id: next });
+        expect(await users.signedIn()).toMatchObject({ token: "second", account: next });
     });
 
     it("is asked again when the record can't be read or written", async () => {

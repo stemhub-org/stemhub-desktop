@@ -95,6 +95,13 @@ describe("SaveQueue", () => {
         expect(server.messagesOf(MAIN)).toEqual(["one", "two"]);
     });
 
+    it("leaves a file stopped when that is asked while it is copied", async () => {
+        writeFileSync(file, "project one");
+        const saving = queue.save({ projectFile: file, message: null, onProgress: () => void copies.update((copy) => ({ ...copy, stopped: true })) });
+        await saving;
+        expect(copies.find(file)).toMatchObject({ stopped: true, version_id: expect.any(String) });
+    });
+
     it("keeps saving offline, through a restart, and sends in order once back", async () => {
         offline();
         await save("one");

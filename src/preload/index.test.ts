@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
+import { PROJECTS_CHANNELS } from "../shared/projects";
 import { FRAME_CHANNELS, OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type StemhubBridge } from "../shared/bridge";
 
 const electron = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ vi.mock("electron", () => electron);
 let session: StemhubBridge["session"];
 let onOpenPage: StemhubBridge["onOpenPage"];
 let frame: StemhubBridge["frame"];
+let projects: StemhubBridge["projects"];
 beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
@@ -18,7 +20,7 @@ beforeEach(async () => {
     await import("./index");
     const [name, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls[0] as [string, StemhubBridge];
     expect(name).toBe("stemhub");
-    ({ session, onOpenPage, frame } = bridge);
+    ({ session, onOpenPage, frame, projects } = bridge);
 });
 
 it("knows the session before the page runs", () => {
@@ -68,4 +70,20 @@ it("tells the window frame what auto-save does, until it stops listening", async
 it("tells the window the page's theme", () => {
     frame.showTheme(true);
     expect(electron.ipcRenderer.send).toHaveBeenLastCalledWith(FRAME_CHANNELS.theme, true);
+});
+
+it("opens the projects of this computer to the Local home", async () => {
+    electron.ipcRenderer.invoke.mockResolvedValueOnce(null).mockResolvedValueOnce("No.");
+    expect(await projects.read()).toBeNull();
+    expect(await projects.act({ type: "add_folder" })).toBe("No.");
+    expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[PROJECTS_CHANNELS.read], [PROJECTS_CHANNELS.act, { type: "add_folder" }]]);
+    projects.refresh();
+    expect(electron.ipcRenderer.send).toHaveBeenLastCalledWith(PROJECTS_CHANNELS.refresh);
+    const listener = vi.fn();
+    const stop = projects.onChange(listener);
+    const [channel, forward] = electron.ipcRenderer.on.mock.calls.at(-1) as [string, () => void];
+    forward();
+    expect(listener).toHaveBeenCalledExactlyOnceWith();
+    stop();
+    expect(electron.ipcRenderer.off).toHaveBeenLastCalledWith(channel, forward);
 });

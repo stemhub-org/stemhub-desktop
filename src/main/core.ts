@@ -9,6 +9,7 @@ import { DAWS } from "./daws";
 import { isInUse } from "./files/disk";
 import { isInside } from "./files/folderFiles";
 import { importPluginRecord, type ImportOptions } from "./pluginRecord";
+import { LocalProjects, WatchedFolders } from "./projects";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
 import { SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
 import type { Session } from "./session";
@@ -27,14 +28,16 @@ export interface CoreOptions {
     /** Where the app keeps its own files. */
     appData: string;
     documents: string;
+    /** The user's own folder. */
+    home: string;
     /** The plugin's record of the project files (`pluginRecordFile`). */
     pluginRecord: string;
     /** Folders that hold more than one project: their other files are never taken into a version. */
     sharedFolders: readonly string[];
     /** How long to wait before trying the import of the plugin's record again. */
     importRetryMs?: number;
-    /** The queue or the files waiting for their project changed. */
-    onChange?: QueueOptions["onChange"];
+    /** The queue, the files waiting for their project or the projects on this computer changed. */
+    onChange?: () => void;
     onSent?: QueueOptions["onSent"];
     /** A save in the DAW became a version, sent or not yet. */
     onAutoSaved?: AutoSaveOptions["onSaved"];
@@ -45,6 +48,8 @@ export interface Core {
     queue: SaveQueue;
     autoSave: AutoSave;
     workingCopies: WorkingCopies;
+    /** The projects on this computer, for the Local home. */
+    projects: LocalProjects;
     /** Tries everything that waits again, as when the computer wakes up. */
     wake(): void;
     /** What the others did lately in the user's projects, newest first. */
@@ -60,43 +65,87 @@ export interface Core {
 }
 
 export async function openCore(options: CoreOptions): Promise<Core> {
-    const { session, documents, sharedFolders, onChange, onSent } = options;
+    const { session, documents, sharedFolders, onChange } = options;
     const apiWith = (token: () => string | null) =>
         createApiClient({ baseUrl: options.apiUrl, appVersion: options.appVersion, token, onSignedOut: (refused) => session.refused(refused) });
     const api = apiWith(() => session.token);
     const users = await openSignedInUsers(join(options.appData, "user.json"), session, apiWith);
     const workingCopies = await WorkingCopies.open(join(options.appData, "working-copies.json"));
     const store = new SaveStore(join(options.appData, "saves"));
+    let projects: LocalProjects | null = null;
+    const onSent: QueueOptions["onSent"] = (sent) => {
+        projects?.sent(sent);
+        options.onSent?.(sent);
+    };
     const queue = await SaveQueue.open({ store, workingCopies, ...users, documents, sharedFolders, onChange, onSent });
-    const plugin = importer({ record: options.pluginRecord, workingCopies, signedIn: users.signedIn }, options.importRetryMs ?? IMPORT_RETRY_MS, () => autoSave.wake());
-    const trees = () => DAWS.flatMap((daw) => daw.defaultFolders(documents));
+    const plugin = importer({ record: options.pluginRecord, workingCopies, signedIn: users.signedIn }, options.importRetryMs ?? IMPORT_RETRY_MS, () => {
+        autoSave.wake();
+        void projects?.refresh();
+    });
+    const folders = await WatchedFolders.open(join(options.appData, "folders.json"), { home: options.home, usual: DAWS.flatMap((daw) => daw.defaultFolders(documents)) });
     const seen = await SeenMark.open(join(options.appData, "seen.json"));
     const autoSave = new AutoSave({
         queue,
         workingCopies,
         ...users,
         seen,
-        isWatched: (file) => trees().some((folder) => isInside(file, folder)),
+        isWatched: (file) => folders.paths().some((folder) => isInside(file, folder)),
         isReady: () => !plugin.isRunning(),
         onChange,
         onSaved: options.onAutoSaved,
     });
     const watcher = new ProjectWatcher({
-        trees,
+        trees: () => folders.paths(),
         folders: () => workingCopies.list().map(({ file }) => dirname(file)),
         onSaved: (file, modifiedMs) => autoSave.saved(file, modifiedMs),
         since: seen.atStart,
         isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),
     });
     const names = versionNames(users.signedIn);
+    const restore: Core["restore"] = async (request, { signal, onProgress } = {}) => {
+        // Never goes on with the next user's session.
+        const { account, api: own } = await users.signedIn();
+        const { branch_id } = await own.getVersion(request.versionId);
+        const restored = await restoreVersion(request, { api: own, documents, signal, onProgress });
+        const others = workingCopies.list().filter((copy) => copy.account === account && copy.project_id === request.projectId);
+        const isStopped = others.length > 0 && others.every(({ stopped }) => stopped);
+        await workingCopies.set({
+            file: restored.projectFile,
+            account,
+            project_id: request.projectId,
+            branch_id,
+            version_id: request.versionId,
+            sha256: restored.projectSha256,
+            approved_outside: [],
+            // The user wants no more versions of this project.
+            ...(isStopped && { stopped: true }),
+        });
+        void watcher.check();
+        return restored;
+    };
+    const shown = new LocalProjects({
+        workingCopies,
+        queue,
+        autoSave,
+        names,
+        folders,
+        ...users,
+        restore,
+        watch: () => void watcher.check(),
+        home: options.home,
+        onChange: () => onChange?.(),
+    });
+    projects = shown;
     plugin.start();
     const wake = () => {
         queue.wake();
         autoSave.wake();
     };
     session.onChange(() => {
+        shown.cancelRestores();
         plugin.start();
         wake();
+        onChange?.();
     });
 
     return {
@@ -104,7 +153,9 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         queue,
         autoSave,
         workingCopies,
+        projects: shown,
         wake,
+        restore,
         activity: () => teamActivity(users.signedIn),
         nameOf: (save) => names.nameOf(save, queue.list().map((queued) => queued.save)),
         async setMessage(versionId, message) {
@@ -115,25 +166,10 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         },
         async close() {
             plugin.stop();
+            shown.cancelRestores();
             watcher.close();
             await autoSave.close();
             await queue.close();
-        },
-        async restore(request, { signal, onProgress } = {}) {
-            const { account } = await users.signedIn();
-            const { branch_id } = await api.getVersion(request.versionId);
-            const restored = await restoreVersion(request, { api, documents, signal, onProgress });
-            await workingCopies.set({
-                file: restored.projectFile,
-                account,
-                project_id: request.projectId,
-                branch_id,
-                version_id: request.versionId,
-                sha256: restored.projectSha256,
-                approved_outside: [],
-            });
-            void watcher.check();
-            return restored;
         },
     };
 }

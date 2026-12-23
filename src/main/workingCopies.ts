@@ -19,6 +19,8 @@ const workingCopySchema = z.object({
     sha256: z.string().nullable(),
     /** The samples from outside its folder that the user agreed to upload. */
     approved_outside: z.array(z.string()),
+    /** The user wants no more versions of it. Kept, or the file would be taken for a new one. */
+    stopped: z.boolean().optional(),
 });
 
 const recordSchema = z.object({ format: z.literal(1), files: z.array(workingCopySchema) });
@@ -61,6 +63,12 @@ export class WorkingCopies {
     /** Adds a file after the others, unless it is known already. */
     async add(copy: WorkingCopy): Promise<void> {
         if (this.find(copy.file) === null) await this.keep([...this.copies, copy].slice(0, MAX_COPIES));
+    }
+
+    /** The user's file is now there: what was known of it goes with it, unless that file is known by itself. */
+    move(from: string, to: string): Promise<void> {
+        if (keyOf(from) !== keyOf(to) && this.find(to)) return this.keep(this.copies.filter(({ file }) => keyOf(file) !== keyOf(from)));
+        return this.update((copy) => (keyOf(copy.file) === keyOf(from) ? { ...copy, file: to } : copy));
     }
 
     update(change: (copy: WorkingCopy) => WorkingCopy): Promise<void> {

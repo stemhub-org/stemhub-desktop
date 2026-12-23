@@ -101,7 +101,7 @@ describe("a project the app knows", () => {
         const file = await known("Projects/Night Drive.flp");
         account = randomUUID();
         save("Projects/Night Drive.flp", "second");
-        await vi.waitFor(() => expect(auto.list()).toEqual([{ file, state: "waiting", candidates: [], problem: expect.stringMatching(/Another StemHub account/) }]));
+        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", candidates: [], problem: expect.stringMatching(/Another StemHub account/) }]));
         account = ME;
         auto.wake();
         await settled();
@@ -186,7 +186,7 @@ describe("a file it doesn't know", () => {
     it("waits for the network, then goes in order", async () => {
         server.listProjects.mockRejectedValueOnce(networkError("offline")).mockRejectedValueOnce(networkError("offline"));
         const file = save("Projects/Idea.flp", "one");
-        await vi.waitFor(() => expect(auto.list()).toEqual([{ file, state: "waiting", candidates: [], problem: "Can't reach the StemHub server." }]));
+        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", candidates: [], problem: "Can't reach the StemHub server." }]));
         save("Projects/Idea_2.flp", "two");
         await settled();
         expect(server.projects.size).toBe(2);
@@ -264,7 +264,7 @@ describe("a file it isn't sure about", () => {
         await known("Projects/Night Drive.flp");
         const file = save(path, "changed");
         const from = path.startsWith("Projects") ? join(root, "Projects", "Night Drive.flp") : null;
-        expect(await asked()).toEqual({ file, state: "unsure", problem: null, candidates: [{ projectId: PROJECT, projectName: "Night Drive", from }] });
+        expect(await asked()).toEqual({ file, state: "unsure", problem: null, askedFor: ME, candidates: [{ projectId: PROJECT, projectName: "Night Drive", isShared: false, from }] });
         expect(history()).toEqual([["Night Drive", "main: 1"]]);
         // Saved again meanwhile: the answer saves it as it is now.
         save(path, "changed again");
@@ -283,6 +283,56 @@ describe("a file it isn't sure about", () => {
         await auto.answer(renamed, null);
         await settled();
         expect(history()).toEqual([["Night Drive", "main: 1"], ["Sunrise", "main: 1"]]);
+    });
+
+    it("asks the next user again, about their own projects", async () => {
+        const mine = await known("Projects/Night Drive.flp");
+        rmSync(mine);
+        const file = save("Projects/Sunrise.flp", "changed");
+        await asked();
+        // Someone else signed in: the first one's question isn't for them.
+        account = randomUUID();
+        await auto.answer(file, PROJECT);
+        await auto.answer(file, null);
+        expect(copies.find(file)).toBeNull();
+        auto.wake();
+        await settled();
+        expect(copies.find(file)?.account).toBe(account);
+        expect(history().at(-1)).toEqual(["Sunrise", "main: 1"]);
+    });
+
+    it("never makes the project of one user for the next", async () => {
+        await close();
+        await open({ retryMs: 60_000 });
+        const file = write("Projects/Idea.flp", "one");
+        auto.saved(file, Date.now() - 3_600_000);
+        await asked();
+        server.createProject.mockRejectedValueOnce(networkError("offline"));
+        await auto.answer(file, null);
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).not.toBeNull());
+        account = randomUUID();
+        auto.wake();
+        expect((await asked()).askedFor).toBe(account);
+        expect(server.createProject).toHaveBeenCalledOnce();
+    });
+
+    it("leaves a file alone that isn't in question", async () => {
+        await close();
+        await open({ retryMs: 60_000 });
+        server.listProjects.mockRejectedValueOnce(networkError("offline"));
+        const file = save("Elsewhere/Private.flp", "one");
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).not.toBeNull());
+        await auto.answer(file, null);
+        auto.wake();
+        await settled();
+        expect(server.createProject).not.toHaveBeenCalled();
+    });
+
+    it("tells whose project it may be", async () => {
+        const [project] = [...server.projects.values()];
+        server.projects.set(PROJECT, { ...project!, owner_id: randomUUID() });
+        save("Projects/Night Drive.flp", "mine");
+        expect((await asked()).candidates).toEqual([{ projectId: PROJECT, projectName: "Night Drive", isShared: true, from: null }]);
     });
 
     it("doesn't ask for names that only look alike", async () => {
@@ -366,6 +416,35 @@ describe("a file it isn't sure about", () => {
         await settled();
         expect(auto.list()).toEqual([]);
         expect(history()).toEqual([["Night Drive", "main: 2"]]);
+    });
+});
+
+describe("a project the user stopped", () => {
+    const stopped = async () => {
+        const file = await known("Projects/Night Drive.flp");
+        await copies.set({ ...copies.find(file)!, stopped: true });
+        return file;
+    };
+
+    it("gets no more versions, nor do its copies and its next files", async () => {
+        await stopped();
+        await settled();
+        const before = server.messagesOf(MAIN).length;
+        save("Projects/Night Drive.flp", "more");
+        save("Projects/Night Drive_2.flp", "next");
+        await settled();
+        expect(server.messagesOf(MAIN)).toHaveLength(before);
+        expect(copies.find(join(root, "Projects", "Night Drive_2.flp"))).toMatchObject({ project_id: PROJECT, stopped: true });
+        expect(server.projects.size).toBe(1);
+    });
+
+    it("goes on with another file still followed", async () => {
+        const file = await stopped();
+        const copy = write("Projects/Again/Night Drive.flp", "first");
+        await copies.set({ ...copies.find(file)!, file: copy, stopped: false });
+        const third = save("Projects/Third/Night Drive.flp", "first");
+        await settled();
+        expect(copies.find(third)?.stopped).toBeFalsy();
     });
 });
 

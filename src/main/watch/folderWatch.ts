@@ -1,14 +1,11 @@
 // Keeps a list of folders watched: they may not exist yet, or come and go with a drive.
 import { watch, type FSWatcher } from "node:fs";
 import { stat } from "node:fs/promises";
-import { extname, join, parse, relative, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { extname, join, relative, resolve } from "node:path";
 import { codeOf } from "../files/disk";
+import { Drives } from "../files/drives";
 import { isInside, realPathOf } from "../files/folderFiles";
 import { pathKey } from "../files/manifest";
-
-/** How long a drive has to answer before the others go on without it. */
-const ANSWER_MS = 3_000;
 
 export interface FolderWatchOptions {
     folders: () => readonly string[];
@@ -37,8 +34,7 @@ interface Watched extends Found {
 export class FolderWatch {
     private readonly watched = new Map<string, Watched>();
     private readonly complained = new Set<string>();
-    /** The drives that haven't answered yet. Each question to one holds a thread, and Node only has four for all files. */
-    private readonly silent = new Set<string>();
+    private readonly drives = new Drives();
     private checking: Promise<void> | null = null;
     private isClosed = false;
 
@@ -88,14 +84,8 @@ export class FolderWatch {
     }
 
     /** Null if its drive doesn't answer. */
-    private async find(folder: string): Promise<Found | null> {
-        const drive = driveOf(folder);
-        if (this.silent.has(drive)) return null;
-        this.silent.add(drive);
-        const answer = idOf(folder)
-            .then(async (id) => ({ id, real: await realPathOf(folder) }))
-            .finally(() => this.silent.delete(drive));
-        return Promise.race([answer, sleep(ANSWER_MS, null, { ref: false })]);
+    private find(folder: string): Promise<Found | null> {
+        return this.drives.ask(folder, async () => ({ id: await idOf(folder), real: await realPathOf(folder) }));
     }
 
     private watchFolder(folder: string, id: string, real: string): void {
@@ -125,9 +115,6 @@ export class FolderWatch {
         if (!this.isClosed) this.options.onChange();
     }
 }
-
-/** The drive or network share a folder is on, from its path alone. */
-export const driveOf = (folder: string): string => /^\/Volumes\/[^/]+/.exec(folder)?.[0] ?? parse(folder).root;
 
 const idOf = (folder: string): Promise<string | null> =>
     stat(folder, { bigint: true }).then((stats) => (stats.isDirectory() ? `${stats.dev}:${stats.ino}` : null), () => null);

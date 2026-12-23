@@ -40,9 +40,13 @@ export async function openSignedInUsers(
         if (user?.token === token) return user;
         // Never goes on with the next user's session.
         const api = apiWith(() => (session.token === token ? token : null));
-        const { id: account } = await api.me();
+        const me = await api.me().catch((error: unknown) => {
+            if (session.token === token) throw error;
+            return null;
+        });
         // Someone else signed in meanwhile.
-        if (session.token !== token) return signedIn();
+        if (me === null || session.token !== token) return signedIn();
+        const account = me.id;
         user = { token, account, api };
         known = { account, session: hashOf(token) };
         await write(file, known);

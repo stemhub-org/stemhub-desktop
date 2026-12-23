@@ -45,6 +45,19 @@ describe("versionNames", () => {
         expect(await numberOf(saveAfter(server.push(MAIN)))).toBe(4);
     });
 
+    it("tells the number of any version, sent or not", async () => {
+        const [first, second] = [server.push(MAIN), server.push(MAIN)];
+        const waiting = saveAfter(second);
+        expect(names.knownNumber(MAIN, first)).toBeNull();
+        expect(await names.numberOf(MAIN, waiting.version.version_id, [waiting])).toBe(3);
+        expect(names.knownNumber(MAIN, first)).toBe(1);
+        expect(await names.numberOf(MAIN, first, [])).toBe(1);
+        expect(server.listVersions).toHaveBeenCalledOnce();
+        expect(await names.numberOf(MAIN, randomUUID(), [])).toBeNull();
+        server.listVersions.mockRejectedValueOnce(networkError("cut"));
+        expect(await names.numberOf(randomUUID(), second, [])).toBeNull();
+    });
+
     it("does without offline, with the last name known", async () => {
         const save = saveAfter(server.push(MAIN));
         server.listProjects.mockRejectedValueOnce(networkError("cut"));

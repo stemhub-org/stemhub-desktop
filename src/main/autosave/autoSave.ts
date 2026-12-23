@@ -48,6 +48,8 @@ export interface PendingFile {
     /** The projects it may belong to. It may always be a new one. */
     candidates: readonly Candidate[];
     problem: string | null;
+    /** The account of the user the question is for, when unsure. */
+    askedFor: string | null;
 }
 
 interface Item extends PendingFile {
@@ -55,8 +57,8 @@ interface Item extends PendingFile {
     savedAt: number;
     /** To be tried now. */
     isDue: boolean;
-    /** The user said it is a new project. */
-    isNew: boolean;
+    /** The account of the user who said it is a new project. */
+    newFor: string | null;
     /** Made for it already, by a try that was cut. */
     project: Project | null;
 }
@@ -87,15 +89,15 @@ export class AutoSave {
     constructor(private readonly options: AutoSaveOptions) {}
 
     list(): readonly PendingFile[] {
-        return [...this.items.values()].map(({ file, state, candidates, problem }) => ({ file, state, candidates, problem }));
+        return [...this.items.values()].map(({ file, state, candidates, problem, askedFor }) => ({ file, state, candidates, problem, askedFor }));
     }
 
     /** The DAW saved this file, at `savedAt` (milliseconds). */
     saved(file: string, savedAt: number): void {
         const item = this.items.get(pathKey(file));
         // The answer to its question will save it as it is then.
-        if (item?.state === "unsure" && !this.isKnown(item)) return;
-        this.put(file, { state: "waiting", candidates: [], savedAt, isDue: true });
+        if (item && this.isAsked(item)) return;
+        this.put(file, { state: "waiting", candidates: [], askedFor: null, savedAt, isDue: true });
         // Those that failed go first: the network may be back, and this file may follow one of them.
         for (const other of this.items.values()) if (other.state === "waiting" && other.problem !== null) this.put(other.file, { isDue: true });
         this.start();
@@ -103,11 +105,18 @@ export class AutoSave {
 
     /** The user says which project an unsure file belongs to: one of its candidates, or a new one (null). */
     async answer(file: string, projectId: string | null): Promise<void> {
-        const candidate = this.items.get(pathKey(file))?.candidates.find((one) => one.projectId === projectId);
+        const item = this.items.get(pathKey(file));
+        // Dealt with since, or asked to someone else.
+        if (!item || !this.isAsked(item)) return;
+        const candidate = item.candidates.find((one) => one.projectId === projectId);
         if (projectId !== null && !candidate) throw new Error("This file has no such project to choose.");
-        if (candidate) await this.options.workingCopies.set(await copyFor(file, candidate, this.options.workingCopies, await this.options.signedIn()));
+        if (candidate) {
+            const user = await this.options.signedIn();
+            if (user.account !== item.askedFor) return;
+            await this.options.workingCopies.set(await copyFor(item.file, candidate, this.options.workingCopies, user));
+        }
         if (!this.items.has(pathKey(file))) return;
-        this.put(file, { state: "waiting", candidates: [], isDue: true, isNew: projectId === null });
+        this.put(item.file, { state: "waiting", candidates: [], isDue: true, askedFor: null, newFor: projectId === null ? item.askedFor : null });
         this.start();
     }
 
@@ -133,7 +142,7 @@ export class AutoSave {
         // The timer doesn't count the time the computer sleeps.
         this.timePause();
         for (const item of this.items.values()) {
-            if (item.state === "waiting" || this.isKnown(item)) this.put(item.file, { state: "waiting", candidates: [], isDue: true });
+            if (!this.isAsked(item)) this.put(item.file, { state: "waiting", candidates: [], isDue: true, askedFor: null });
         }
         this.start();
     }
@@ -168,6 +177,11 @@ export class AutoSave {
         return this.options.workingCopies.find(file) !== null;
     }
 
+    /** Whether it waits for the answer of the user signed in. The projects of another one aren't for them. */
+    private isAsked(item: Item): boolean {
+        return item.state === "unsure" && item.askedFor === this.options.knownAccount() && !this.isKnown(item);
+    }
+
     /** One at a time, in the order of the saves: "Song_2" needs to know what became of "Song". */
     private async matchAll(): Promise<void> {
         for (let item = this.due()[0]; item && !this.isClosed && this.pausedUntil === null; item = this.due()[0]) {
@@ -194,7 +208,7 @@ export class AutoSave {
     }
 
     /** Records which project the file belongs to. null: it isn't sure, or the file isn't for StemHub. */
-    private async link({ file, savedAt, isNew }: Item): Promise<Linked | null> {
+    private async link({ file, savedAt, newFor }: Item): Promise<Linked | null> {
         const { workingCopies, signedIn, knownAccount, isWatched, isReady } = this.options;
         if (isReady?.() === false) throw new ApiError("network", "Looking for the projects saved with the StemHub plugin.", { retryable: true });
         const unknown = { file, sha256: await sha256OfFile(file) };
@@ -205,10 +219,11 @@ export class AutoSave {
             return { newProject: null };
         };
         const account = knownAccount();
-        const here = isNew || account === null ? null : matchHere(unknown, copiesOf(account));
+        const here = account === null || newFor === account ? null : matchHere(unknown, copiesOf(account));
         if (here) return known(here);
         const user = await signedIn();
         // The server has just told whose session it is.
+        const isNew = newFor === user.account;
         const late = isNew || user.account === account ? null : matchHere(unknown, copiesOf(user.account));
         if (late) return known(late);
         if (!isNew) {
@@ -217,7 +232,7 @@ export class AutoSave {
             const candidates = match.kind === "unsure" ? match.candidates : [];
             if (candidates.length === 0 && !isWatched(file)) return this.forget(file);
             // Saved while the app was closed, maybe long ago: not sent as a new project without asking.
-            if (candidates.length > 0 || savedAt < this.startedAt) return this.ask(file, candidates);
+            if (candidates.length > 0 || savedAt < this.startedAt) return this.ask(file, candidates, user.account);
         }
         return this.isClosed ? null : this.newProject(file, user);
     }
@@ -232,8 +247,8 @@ export class AutoSave {
         return { newProject };
     }
 
-    private ask(file: string, candidates: readonly Candidate[]): null {
-        this.put(file, { state: "unsure", candidates, problem: null, isDue: false });
+    private ask(file: string, candidates: readonly Candidate[], askedFor: string): null {
+        this.put(file, { state: "unsure", candidates, askedFor, problem: null, isDue: false });
         this.notify();
         return null;
     }
@@ -257,6 +272,7 @@ export class AutoSave {
     }
 
     private async trySaving(file: string, { newProject }: Linked): Promise<void> {
+        if (this.options.workingCopies.find(file)?.stopped) return void this.forget(file);
         try {
             const { savedAt } = this.itemOf(file);
             const prepared = await this.options.queue.save({ projectFile: file, message: null });
@@ -291,7 +307,7 @@ export class AutoSave {
     }
 
     private itemOf(file: string): Item {
-        return this.items.get(pathKey(file)) ?? { file, state: "waiting", candidates: [], problem: null, savedAt: Date.now(), isDue: false, isNew: false, project: null };
+        return this.items.get(pathKey(file)) ?? { file, state: "waiting", candidates: [], problem: null, askedFor: null, savedAt: Date.now(), isDue: false, newFor: null, project: null };
     }
 
     private put(file: string, change: Partial<Item>): void {
