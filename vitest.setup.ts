@@ -14,6 +14,7 @@ beforeEach(() => {
             token: () => token,
             save: vi.fn((next: string) => { token = next; }),
             clear: vi.fn(() => { token = null; }),
+            signInWithBrowser: vi.fn(async () => null),
         },
     };
 });

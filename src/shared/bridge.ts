@@ -7,6 +7,7 @@ export const SESSION_CHANNELS = {
     save: "session:save",
     clear: "session:clear",
     changed: "session:changed",
+    signInWithBrowser: "session:browser",
 } as const;
 
 export const FRAME_CHANNELS = {
@@ -47,5 +48,7 @@ export interface StemhubBridge {
         token(): string | null;
         save(token: string, remember: boolean): void;
         clear(): void;
+        /** Opens the browser. Ends with why it didn't open, or null: signed in, or no longer wanted. */
+        signInWithBrowser(): Promise<string | null>;
     };
 }

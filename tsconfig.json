@@ -14,6 +14,7 @@
     "types": ["node", "vite/client"],
     "paths": {
       "@/lib/authToken": ["./src/renderer/authToken.ts"],
+      "@/components/GoogleSignIn": ["./src/renderer/BrowserSignIn.tsx"],
       "@/*": ["./stemhub/frontend/*"],
       "next/link": ["./src/renderer/next/link.tsx"],
       "next/navigation": ["./src/renderer/next/navigation.ts"],

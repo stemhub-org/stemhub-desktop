@@ -9,8 +9,8 @@ import { answerError, ApiError, foreignAnswerError, networkError, parseJson, sig
 import { fileForm } from "./fileBody";
 import { activitySchema, branchSchema, missingFilesSchema, projectSchema, pullRequestSchema, userSchema, versionSchema, type Activity, type Branch, type NewVersion, type Project, type PullRequest, type User, type Version } from "./schemas";
 
-const APP_VERSION_HEADER = "X-StemHub-App-Version";
-const ANSWER_TIMEOUT_MS = 30_000;
+export const APP_VERSION_HEADER = "X-StemHub-App-Version";
+export const ANSWER_TIMEOUT_MS = 30_000;
 /** What the API accepts in one check-missing request. */
 const CHECK_MISSING_MAX = 1000;
 

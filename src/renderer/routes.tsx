@@ -11,6 +11,7 @@ import ExplorePage from "@/app/dashboard/explore/page";
 import ProfilePage from "@/app/dashboard/profile/page";
 import DashboardProjectsPage from "@/app/dashboard/projects/page";
 import SettingsPage from "@/app/dashboard/settings/page";
+import ForgotPasswordPage from "@/app/forgot-password/page";
 import LoginPage from "@/app/login/page";
 import ProjectsLayout from "@/app/projects/layout";
 import ProjectPage from "@/app/projects/page";
@@ -31,7 +32,7 @@ import { SetupGate } from "./setup/SetupGate";
 import { WebOnlyPage } from "./WebOnlyPage";
 
 /** The pages only the website has; they open in the browser. */
-export const WEB_ONLY_PATHS = ["/beta", "/terms", "/privacy", "/auth/callback"];
+export const WEB_ONLY_PATHS = ["/beta", "/terms", "/privacy", "/reset-password", "/auth/callback", "/auth/app"];
 
 /** What the web's root layout (app/layout.tsx) puts around every page, and the app's window. */
 function Root() {
@@ -85,6 +86,7 @@ export const routes: RouteObject[] = [
             ] },
             { path: "/login", element: <LoginPage /> },
             { path: "/register", element: <RegisterPage /> },
+            { path: "/forgot-password", element: <ForgotPasswordPage /> },
             {
                 path: "/dashboard",
                 element: <Dashboard />,

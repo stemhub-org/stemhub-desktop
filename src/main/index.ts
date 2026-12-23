@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type OpenDialogOptions, type Tray } from "electron";
+import { exchangeCode } from "./api/signIn";
+import { BrowserSignIn, serveBrowserSignIn } from "./browserSignIn";
 import { trustSystemCertificates } from "./certificates";
 import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
@@ -8,6 +10,7 @@ import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { applicationFolders } from "./files/applications";
+import { linkIn, readLink, registerLinks } from "./links";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
 import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
@@ -40,6 +43,10 @@ const LOGIN = openAtLogin(app, process.platform, process.argv);
 let mainWindow: BrowserWindow | null = null;
 /** Kept here: it would go away once nothing holds it. */
 let icon: Tray | null = null;
+/** The link that started the app, or came before it was ready. */
+let firstLink = linkIn(process.argv);
+/** null until the app is ready. */
+let openLink: ((link: string) => void) | null = null;
 
 function createWindow(path = "/"): void {
     const window = new BrowserWindow({
@@ -106,6 +113,27 @@ function openSession(): Session {
         broadcast: (channel, ...args) => mainWindow?.webContents.send(channel, ...args),
     });
     return session;
+}
+
+/** What a stemhub:// link does. Any other only shows the app. */
+function serveLinks(session: Session): (link: string) => void {
+    const signIn = new BrowserSignIn({
+        session,
+        siteUrl: SITE_URL,
+        open: (url) => shell.openExternal(url),
+        exchange: (code, verifier) => exchangeCode({ baseUrl: API_URL, appVersion: app.getVersion() }, code, verifier),
+    });
+    serveBrowserSignIn({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, signIn });
+    return (link) => {
+        const target = readLink(link);
+        if (target?.kind !== "sign_in") return showWindow(target ? pathOf({ page: "project", projectId: target.projectId }) : undefined);
+        // A window opened before the end would ask for its page signed out.
+        if (mainWindow) showWindow();
+        void signIn.finish(target.code).then(({ isSignedIn, problem }) => {
+            showWindow(isSignedIn ? "/" : undefined);
+            if (problem && mainWindow) void dialog.showMessageBox(mainWindow, { type: "warning", message: "You are not signed in yet", detail: problem });
+        });
+    };
 }
 
 /** The window's own title bar. */
@@ -322,8 +350,23 @@ function start(): void {
     app.on("activate", () => {
         if (!mainWindow) createWindow();
     });
-    app.on("second-instance", () => showWindow());
+    // Opened again, or on Windows with a link.
+    app.on("second-instance", (_event, argv) => {
+        const link = linkIn(argv);
+        if (link) openLink?.(link);
+        else showWindow();
+    });
+    openLink = serveLinks(session);
+    if (firstLink) openLink(firstLink);
 }
+
+registerLinks(app, process.platform, process.execPath, process.argv);
+// macOS gives the links here, the first one before the app is ready.
+app.on("open-url", (event, link) => {
+    event.preventDefault();
+    if (openLink) openLink(link);
+    else firstLink = link;
+});
 
 // One app at a time: two would each have their own idea of the session.
 if (app.requestSingleInstanceLock()) void app.whenReady().then(start);

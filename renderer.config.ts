@@ -8,10 +8,11 @@ export const FRONTEND_DIR = resolve(__dirname, "stemhub/frontend");
  * `@/…` is the frontend's own alias, so its files import each other unchanged.
  * Next.js is not in the app: its link and navigation modules are replaced by
  * adapters on React Router. So is the module that keeps the access token: the
- * app core has it.
+ * app core has it. And the Google button: the app signs in through the browser.
  */
 export const rendererAliases = [
     { find: /^@\/lib\/authToken$/, replacement: resolve(__dirname, "src/renderer/authToken.ts") },
+    { find: /^@\/components\/GoogleSignIn$/, replacement: resolve(__dirname, "src/renderer/BrowserSignIn.tsx") },
     { find: /^@\//, replacement: `${FRONTEND_DIR}/` },
     { find: /^next\/link$/, replacement: resolve(__dirname, "src/renderer/next/link.tsx") },
     { find: /^next\/navigation$/, replacement: resolve(__dirname, "src/renderer/next/navigation.ts") },

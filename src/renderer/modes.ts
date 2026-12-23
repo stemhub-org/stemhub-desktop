@@ -20,7 +20,7 @@ export const setupStepOf = (pathname: string): SetupStep | null => (pathname ===
 export const projectPath = (projectId: string) => `${HOMES.local}/projects/${projectId}`;
 
 const FOLDERS: Record<Mode, readonly string[]> = { local: ["/local"], web: ["/dashboard", "/projects", "/admin"] };
-const SIGN_IN_PATHS = ["/login", "/register"];
+const SIGN_IN_PATHS = ["/login", "/register", "/forgot-password"];
 
 export const isSignInPath = (pathname: string) => SIGN_IN_PATHS.includes(pathname);
 

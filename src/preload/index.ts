@@ -53,6 +53,7 @@ const bridge: StemhubBridge = {
             token = null;
             ipcRenderer.send(SESSION_CHANNELS.clear);
         },
+        signInWithBrowser: () => ipcRenderer.invoke(SESSION_CHANNELS.signInWithBrowser) as Promise<string | null>,
     },
 };
 

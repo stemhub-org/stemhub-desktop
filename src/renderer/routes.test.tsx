@@ -22,6 +22,7 @@ describe("routes", () => {
                 "/local/setup/:step?",
                 "/login",
                 "/register",
+                "/forgot-password",
                 "/dashboard",
                 "/dashboard/explore",
                 "/dashboard/profile",
