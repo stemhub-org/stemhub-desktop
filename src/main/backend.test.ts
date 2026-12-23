@@ -56,3 +56,51 @@ describe.skipIf(!baseUrl)("someone coming from the plugin", () => {
         expect(versions.map(({ message, parent_version_id }) => [message, parent_version_id])).toEqual([["app", old.id], ["plugin", null]]);
     });
 });
+
+describe.skipIf(!baseUrl)("saves in the DAW", () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-core-backend-")));
+    let core: Core | undefined;
+    afterAll(async () => {
+        await core?.close();
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    it("become versions of one project, on this computer and on another", async () => {
+        const { token } = await newAccount(baseUrl);
+        const api = createApiClient({ baseUrl, appVersion: "0.1.0", token: () => token, onSignedOut: () => undefined });
+        const session = new Session({ file: join(root, "session"), cipher: { isAvailable: () => false, encrypt: () => Buffer.from(""), decrypt: () => "" } });
+        session.save(token, { remember: false });
+        const projects = (computer: string) => join(root, computer, "Documents", "Image-Line", "FL Studio", "Projects");
+        const start = async (computer: string) => {
+            mkdirSync(projects(computer), { recursive: true });
+            const opened = await openCore({ session, apiUrl: baseUrl, appVersion: "0.1.0", appData: join(root, computer, "app"), documents: join(root, computer, "Documents"), pluginRecord: join(root, "none.json"), sharedFolders: [] });
+            core = opened;
+            return opened;
+        };
+        const isSent = (opened: Core, file: string) =>
+            vi.waitFor(async () => {
+                expect(opened.workingCopies.find(file)?.sha256).toBe(await sha256OfFile(file));
+                expect(opened.queue.list()).toEqual([]);
+            }, 15_000);
+
+        const first = await start("first");
+        for (const [name, content] of [["Idea.flp", "one"], ["Idea_2.flp", "two"]] as const) {
+            writeFileSync(join(projects("first"), name), content);
+            await isSent(first, join(projects("first"), name));
+        }
+        await first.close();
+        // The latest file, copied by hand to a computer that knows nothing.
+        const second = await start("second");
+        const copy = join(projects("second"), "Idea.flp");
+        writeFileSync(copy, "two");
+        await isSent(second, copy);
+
+        const [project, ...others] = await api.listProjects();
+        expect([project?.name, others]).toEqual(["Idea", []]);
+        const [main] = await api.listBranches(project!.id);
+        const versions = await api.listVersions(main!.id, { limit: 5 });
+        expect(versions).toHaveLength(2);
+        expect(versions[0]!.parent_version_id).toBe(versions[1]!.id);
+        expect(second.workingCopies.find(copy)?.version_id).toBe(versions[0]!.id);
+    }, 60_000);
+});
