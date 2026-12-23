@@ -259,7 +259,7 @@ function startCore(session: Session): void {
         applications: applicationFolders(process.platform, app.getPath("home"), process.env),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         isSetUp: () => preferences.isSetUp,
-        sharedFolders: foldersThere(app, ["desktop", "downloads", "music"]),
+        sharedFolders: () => foldersThere(app, ["desktop", "downloads", "music"]),
         onChange: () => {
             menu?.refresh();
             frame.refresh();

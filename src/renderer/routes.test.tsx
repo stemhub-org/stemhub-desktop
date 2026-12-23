@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation, type RouteObject } from "react-router";
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation, type RouteObject } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { clearAccessToken } from "@/lib/authToken";
 import { routes, WEB_ONLY_PATHS } from "./routes";
 import { WebOnlyPage } from "./WebOnlyPage";
 
@@ -48,6 +49,17 @@ describe("the app's home", () => {
         const leadsTo = (path: string) => (children.find((route) => route.path === path)?.element as { props: { to?: string } }).props.to;
         expect(leadsTo("/")).toBe("/local");
         expect(leadsTo("*")).toBe("/local");
+    });
+});
+
+describe("the app's own pages", () => {
+    it.each(["/", "/local/projects/1", "/local/setup"])("lead to signing in when signed out, even with no server to say so (%s)", async (path) => {
+        clearAccessToken();
+        vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }));
+        vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
+        const router = createMemoryRouter(routes, { initialEntries: [path] });
+        render(<RouterProvider router={router} />);
+        await vi.waitFor(() => expect(router.state.location.pathname).toBe("/login"));
     });
 });
 

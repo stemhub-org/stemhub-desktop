@@ -36,8 +36,9 @@ export interface CoreOptions {
     applications: readonly string[];
     /** The plugin's record of the project files (`pluginRecordFile`). */
     pluginRecord: string;
-    /** Folders that hold more than one project: their other files are never taken into a version. */
-    sharedFolders: readonly string[];
+    /** Folders that hold more than one project: their other files are never taken into a version.
+     * Asked for at each save: one may be on a drive plugged in since. */
+    sharedFolders: () => readonly string[];
     /** false until the user went through the first launch: no new project is made meanwhile. Then `wake`. */
     isSetUp: () => boolean;
     /** How long to wait before trying the import of the plugin's record again. */

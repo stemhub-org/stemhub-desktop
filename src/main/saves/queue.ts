@@ -53,7 +53,7 @@ export interface QueueOptions {
     /** The id of the user signed in, or null when it isn't known yet, as offline. */
     knownAccount: () => string | null;
     documents: string;
-    sharedFolders?: readonly string[];
+    sharedFolders?: () => readonly string[];
     /** How long to wait after each failure in a row, in milliseconds. */
     retryDelays?: readonly number[];
     onChange?: () => void;
@@ -145,7 +145,7 @@ export class SaveQueue {
                 parentVersionId: copy.version_id,
                 approvedOutside: copy.approved_outside,
             };
-            const prepared = await prepareSave(request, { store, documents, sharedFolders, signal, onProgress });
+            const prepared = await prepareSave(request, { store, documents, sharedFolders: sharedFolders?.(), signal, onProgress });
             this.items = [...this.items, toItem(prepared.save)];
             // Stopped while it was copied: it stays so.
             const { stopped, split_from } = workingCopies.find(projectFile) ?? copy;

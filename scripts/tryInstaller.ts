@@ -9,6 +9,8 @@ if (!process.env.CI) throw new Error("This installs the app on this computer: on
 
 const IS_MAC = process.platform === "darwin";
 const PORT = 9333;
+/** How long the app has to answer each question. */
+const ANSWER_MS = 3_000;
 const PROJECT_LINK = "stemhub://projects/00000000-0000-4000-8000-000000000000";
 
 const run = (command: string, ...args: string[]) => execFileSync(command, args, { encoding: "utf8" });
@@ -67,12 +69,13 @@ function openLink(link: string): void {
 
 /** Runs in the app's window, through its developer tools. */
 async function inPage<T>(expression: string): Promise<T> {
-    const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+    const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(ANSWER_MS) })).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
     const page = pages.find(({ type, url }) => type === "page" && url.startsWith("app://"));
     if (!page) throw new Error("No window");
     const socket = new WebSocket(page.webSocketDebuggerUrl);
     try {
         return await new Promise((resolve, reject) => {
+            setTimeout(() => reject(new Error("The window takes too long")), ANSWER_MS).unref();
             socket.onerror = () => reject(new Error("The window doesn't answer"));
             socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } }));
             socket.onmessage = ({ data }) => resolve(JSON.parse(String(data)).result.result.value);
@@ -107,7 +110,7 @@ try {
     await until("a link to start the app", isRunning);
     step("a link starts the app");
 } catch (error) {
-    console.log("The app's windows:", await fetch(`http://127.0.0.1:${PORT}/json`).then((answer) => answer.text(), String));
+    console.log("The app's windows:", await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(ANSWER_MS) }).then((answer) => answer.text(), String));
     console.log("The page:", await inPage("location.href + '\\n' + document.body.innerText").catch(String));
     throw error;
 } finally {

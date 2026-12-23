@@ -42,7 +42,7 @@ describe.skipIf(!baseUrl)("someone coming from the plugin", () => {
         writeFileSync(join(root, "plugin.json"), JSON.stringify({ files: [entry, { ...entry, file: join(root, "theirs.flp"), project_id: randomUUID() }] }));
 
         const session = new Session({ file: join(root, "session"), cipher: { isAvailable: () => false, encrypt: () => Buffer.from(""), decrypt: () => "" } });
-        const opened = await openCore({ session, isSetUp: () => true, apiUrl: baseUrl, appVersion: "0.1.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, pluginRecord: join(root, "plugin.json"), sharedFolders: [], applications: [] });
+        const opened = await openCore({ session, isSetUp: () => true, apiUrl: baseUrl, appVersion: "0.1.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, pluginRecord: join(root, "plugin.json"), sharedFolders: () => [], applications: [] });
         core = opened;
         session.save(token, { remember: false });
         await vi.waitFor(() => expect(opened.workingCopies.list().map((copy) => copy.file)).toEqual([file]), 5000);
@@ -73,7 +73,7 @@ describe.skipIf(!baseUrl)("saves in the DAW", () => {
         const projects = (computer: string) => join(root, computer, "Documents", "Image-Line", "FL Studio", "Projects");
         const start = async (computer: string) => {
             mkdirSync(projects(computer), { recursive: true });
-            const opened = await openCore({ session, isSetUp: () => true, apiUrl: baseUrl, appVersion: "0.1.0", appData: join(root, computer, "app"), documents: join(root, computer, "Documents"), home: join(root, computer), pluginRecord: join(root, "none.json"), sharedFolders: [], applications: [] });
+            const opened = await openCore({ session, isSetUp: () => true, apiUrl: baseUrl, appVersion: "0.1.0", appData: join(root, computer, "app"), documents: join(root, computer, "Documents"), home: join(root, computer), pluginRecord: join(root, "none.json"), sharedFolders: () => [], applications: [] });
             core = opened;
             return opened;
         };

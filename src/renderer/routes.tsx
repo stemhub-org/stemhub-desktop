@@ -29,6 +29,7 @@ import { LocalProject } from "./local/project/LocalProject";
 import { HOMES, SETUP_PATHS } from "./modes";
 import { Setup } from "./setup/Setup";
 import { SetupGate } from "./setup/SetupGate";
+import { SignedInGate } from "./SignedInGate";
 import { WebOnlyPage } from "./WebOnlyPage";
 
 /** The pages only the website has; they open in the browser. */
@@ -66,7 +67,7 @@ function MovedTo({ pathname }: { pathname: string }) {
     return <Navigate to={pathname + search} replace />;
 }
 
-const Local = withLayout(({ children }) => <TermsGate><SetupGate>{children}</SetupGate></TermsGate>);
+const Local = withLayout(({ children }) => <SignedInGate><TermsGate><SetupGate>{children}</SetupGate></TermsGate></SignedInGate>);
 const Dashboard = withLayout(DashboardLayout);
 const Projects = withLayout(ProjectsLayout);
 const Admin = withLayout(AdminLayout);

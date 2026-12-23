@@ -47,7 +47,7 @@ const onStarted = vi.fn((): unknown[] => []);
 const onAutoSaved = vi.fn();
 const onDescribed = vi.fn();
 const open = () =>
-    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: [join(root, "Desktop")] });
+    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: () => [join(root, "Desktop")] });
 
 beforeEach(async () => {
     isSetUp = true;

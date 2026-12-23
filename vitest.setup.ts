@@ -10,7 +10,8 @@ if (typeof window !== "undefined") {
 beforeEach(() => {
     // the main process's tests run in Node, without a window
     if (typeof window === "undefined") return;
-    let token: string | null = null;
+    // Signed in, unless a test says otherwise.
+    let token: string | null = "token";
     window.stemhub = {
         onOpenPage: vi.fn(),
         frame: { autoSave: vi.fn(async () => null), onAutoSave: vi.fn(() => vi.fn()), pause: vi.fn(), showTheme: vi.fn() },
