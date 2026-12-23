@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createServer, type Server } from "node:http";
+import { Agent, createServer, request, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { followSystemProxy, PROXY_CHECK_MS, proxyIn } from "./proxy";
@@ -15,7 +15,12 @@ let stop: (() => void) | undefined;
 beforeEach(async () => {
     through = [];
     api = createServer((_request, response) => response.end("hello"));
-    proxy = createServer().on("connect", ({ url: target }, socket) => {
+    // As a real one: asked for a page (Node 26, for http), or for a tunnel (Node 24, and https).
+    proxy = createServer(({ url: target }, response) => {
+        through.push(new URL(target!).host);
+        // Its own agent: the global one goes through the proxy.
+        request(target!, { agent: new Agent() }, (answered) => answered.pipe(response)).end();
+    }).on("connect", ({ url: target }, socket) => {
         through.push(target!);
         const [host, port] = target!.split(":");
         const upstream = connect(Number(port), host, () => {
