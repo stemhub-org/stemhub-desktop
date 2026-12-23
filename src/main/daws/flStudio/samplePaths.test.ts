@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dawVersion, samplePathsIn, withSamplePaths } from "./samplePaths";
-import { flp, pluginEvent, projectWith, sampleEvent, utf16, versionEvent } from "./testProject";
+import { flp, pluginEvent, pluginNameEvent, projectWith, sampleEvent, utf16, versionEvent } from "./testProject";
 
 const paths = (project: Uint8Array) => samplePathsIn(project).map(({ id, path }) => [id, path]);
 
@@ -27,13 +27,26 @@ describe("samplePathsIn", () => {
             pluginEvent("/Users/me/Kits/hat.wv\0", "\\\\NAS\\Kits\\tom.wav\0"),
         ]);
         expect(samplePathsIn(project)).toEqual([
-            { id: "p0", path: "%FLStudioUserData%\\Kits\\snare #1.wav", inPlugin: true },
-            { id: "p1", path: "/Users/me/Kits/hat.wv", inPlugin: true },
-            { id: "p2", path: "C:\\Kits\\odd offset.ogg", inPlugin: true },
-            { id: "p3", path: "D:\\Loops\\break.flac", inPlugin: true },
-            { id: "p4", path: "/Volumes/Été/pad.aiff", inPlugin: true },
-            { id: "p5", path: "\\\\NAS\\Kits\\tom.wav", inPlugin: true },
+            { id: "p0", path: "%FLStudioUserData%\\Kits\\snare #1.wav", inPlugin: true, isFoundByName: false },
+            { id: "p1", path: "/Users/me/Kits/hat.wv", inPlugin: true, isFoundByName: false },
+            { id: "p2", path: "C:\\Kits\\odd offset.ogg", inPlugin: true, isFoundByName: false },
+            { id: "p3", path: "D:\\Loops\\break.flac", inPlugin: true, isFoundByName: false },
+            { id: "p4", path: "/Volumes/Été/pad.aiff", inPlugin: true, isFoundByName: false },
+            { id: "p5", path: "\\\\NAS\\Kits\\tom.wav", inPlugin: true, isFoundByName: false },
         ]);
+    });
+
+    it("tells the plugins that find a moved sample by its name", () => {
+        const project = flp([
+            versionEvent(),
+            sampleEvent("/tmp/kick.wav"),
+            pluginNameEvent("Fruity slicer"), pluginEvent("/tmp/loop.wav\0", "/tmp/both.wav\0"),
+            pluginNameEvent("Fruity Wrapper"), pluginEvent("/tmp/both.wav\0", "/tmp/piano.wav\0"),
+            pluginNameEvent("GMS"), pluginEvent("/tmp/saw.wav\0"),
+            pluginEvent("/tmp/unnamed.wav\0"),
+        ]);
+        const byName = samplePathsIn(project).map(({ path, isFoundByName }) => [path, isFoundByName]);
+        expect(byName).toEqual([["/tmp/kick.wav", true], ["/tmp/loop.wav", true], ["/tmp/both.wav", false], ["/tmp/piano.wav", false], ["/tmp/saw.wav", false], ["/tmp/unnamed.wav", false]]);
     });
 
     it("isn't misled by a folder named like a sample", () => {

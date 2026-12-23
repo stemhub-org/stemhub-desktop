@@ -42,13 +42,12 @@ export async function correctPaths({ project, folder, mainPath, finalFolder, kep
     return withSamplePaths(project, new Map(wrong.flat()));
 }
 
-async function opensRestored({ path, inPlugin }: SamplePath, restored: string, search: SampleSearch): Promise<boolean> {
+async function opensRestored({ path, isFoundByName }: SamplePath, restored: string, search: SampleSearch): Promise<boolean> {
     // FL will look there, but the app doesn't: there is no telling what it will find.
     if (isNetworkPath(path)) return false;
     const original = await search.atPath(path);
     if (original) return sameContents(original, restored);
-    // Not known for plugins: each finds its samples its own way.
-    if (inPlugin) return false;
+    if (!isFoundByName) return false;
     const named = await search.byName(path);
     return named.length === 1 && relative(named[0]!, restored) === "";
 }

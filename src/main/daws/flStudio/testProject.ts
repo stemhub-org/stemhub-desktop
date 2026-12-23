@@ -15,6 +15,9 @@ export const pluginEvent = (...parts: (string | Uint8Array)[]): TestEvent => ({
     payload: Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "utf8") : part))),
 });
 
+/** The name of a channel's plugin, before its data. */
+export const pluginNameEvent = (name: string): TestEvent => ({ id: 201, payload: utf16(name) });
+
 export function flp(events: readonly TestEvent[]): Buffer {
     const body = Buffer.concat(events.flatMap(({ id, payload, lengthWidth }) => [
         id > 255 ? Buffer.from([0xac, id & 0xff, (id >>> 8) & 0xff, (id >>> 16) & 0xff, id >>> 24]) : Buffer.from([id]),

@@ -7,11 +7,18 @@ export interface SamplePath {
     /** As FL wrote it. */
     path: string;
     inPlugin: boolean;
+    /** Whether FL opens it by its name alone, from around the project file, when it isn't at its path. */
+    isFoundByName: boolean;
 }
 
 const VERSION = 199;
 const SAMPLE_PATH = 196;
+/** Comes before the plugin's data. */
+const PLUGIN_NAME = 201;
 const PLUGIN_DATA = 213;
+
+/** The plugins seen to open a moved sample by its name, in FL Studio 2026. Not GMS nor Fruity Convolver; those of other companies ("Fruity Wrapper") each have their own way. */
+const FIND_BY_NAME = new Set(["bassdrum", "directwave", "fpc", "fruity scratcher", "fruity slicer", "harmor", "slicex", "wave traveller"]);
 
 /** What FL opens as a sample. */
 const SAMPLE_EXTENSIONS = ["wav", "wv", "ds", "mp3", "ogg", "flac", "aiff", "aif", "m4a", "aac", "opus", "rx2", "rex", "syn", "speech"];
@@ -47,15 +54,19 @@ function versionIn(project: Uint8Array, events: readonly FlpEvent[]): string | n
 export function samplePathsIn(project: Uint8Array): SamplePath[] {
     const events = readEvents(project);
     const inChannels = channelPaths(project, events).map(({ path }) => path);
-    const inPlugins = events.filter(({ id }) => id === PLUGIN_DATA).flatMap((event) => pathsInData(payloadOf(project, event)));
-    return [...identified("s", inChannels, false), ...identified("p", inPlugins, true)];
+    const inPlugins = pluginPaths(project, events);
+    const elsewhere = new Set(inPlugins.filter(({ plugin }) => !FIND_BY_NAME.has(plugin.toLowerCase())).map(({ path }) => path));
+    return [
+        ...identified("s", inChannels).map((sample) => ({ ...sample, inPlugin: false, isFoundByName: true })),
+        ...identified("p", inPlugins.map(({ path }) => path)).map((sample) => ({ ...sample, inPlugin: true, isFoundByName: !elsewhere.has(sample.path) })),
+    ];
 }
 
 /** The project with new paths, by id. `uncorrected`: the ids whose path can't be written. */
 export function withSamplePaths(project: Uint8Array, paths: ReadonlyMap<string, string>): { project: Uint8Array; uncorrected: string[] } {
     const events = readEvents(project);
     const inChannels = channelPaths(project, events);
-    const oldPathOf = new Map(identified("s", inChannels.map(({ path }) => path), false).map(({ id, path }) => [id, path]));
+    const oldPathOf = new Map(identified("s", inChannels.map(({ path }) => path)).map(({ id, path }) => [id, path]));
     const encode = isUnicode(versionIn(project, events)) ? encodeUnicode : encodeAscii;
     const payloads = new Map<number, Uint8Array>();
     const uncorrected: string[] = [];
@@ -70,12 +81,31 @@ export function withSamplePaths(project: Uint8Array, paths: ReadonlyMap<string, 
 /** The channels' samples. Not listed: channels without one, and samples whose path FL lost
  * ("%FLStudioFactoryData%/", written when a project is saved while its sample is missing). */
 function channelPaths(project: Uint8Array, events: readonly FlpEvent[]): { index: number; path: string }[] {
-    const encoding = isUnicode(versionIn(project, events)) ? "utf-16le" : "windows-1252";
+    const textOf = textReader(project, events);
     return events.flatMap((event, index) => {
         if (event.id !== SAMPLE_PATH) return [];
-        const path = withoutEnd(new TextDecoder(encoding).decode(payloadOf(project, event)));
+        const path = textOf(event);
         return nameOf(path) ? [{ index, path }] : [];
     });
+}
+
+/** The samples in the plugins' data, each with its plugin's name. */
+function pluginPaths(project: Uint8Array, events: readonly FlpEvent[]): { plugin: string; path: string }[] {
+    const textOf = textReader(project, events);
+    let plugin = "";
+    return events.flatMap((event) => {
+        if (event.id === PLUGIN_NAME) plugin = textOf(event);
+        if (event.id !== PLUGIN_DATA) return [];
+        const paths = pathsInData(payloadOf(project, event)).map((path) => ({ plugin, path }));
+        // The next one's own name may not be there.
+        plugin = "";
+        return paths;
+    });
+}
+
+function textReader(project: Uint8Array, events: readonly FlpEvent[]): (event: FlpEvent) => string {
+    const decoder = new TextDecoder(isUnicode(versionIn(project, events)) ? "utf-16le" : "windows-1252");
+    return (event) => withoutEnd(decoder.decode(payloadOf(project, event)));
 }
 
 /** Text is in the computer's own 8-bit encoding before FL 11.5. An unknown version is a recent one. */
@@ -108,8 +138,8 @@ function decode8Bit(latin1: string): string {
     }
 }
 
-const identified = (prefix: string, paths: readonly string[], inPlugin: boolean): SamplePath[] =>
-    [...new Set(paths)].map((path, index) => ({ id: `${prefix}${index}`, path, inPlugin }));
+const identified = (prefix: string, paths: readonly string[]): { id: string; path: string }[] =>
+    [...new Set(paths)].map((path, index) => ({ id: `${prefix}${index}`, path }));
 
 /** Text without the zeros that end it. Not a regular expression: a long run of zeros would take it hours. */
 function withoutEnd(text: string): string {

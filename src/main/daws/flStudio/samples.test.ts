@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ProjectReadError } from "../daw";
 import { correctPaths, readProject } from "./samples";
 import { samplePathsIn } from "./samplePaths";
-import { flp, pluginEvent, projectWith, versionEvent } from "./testProject";
+import { flp, pluginEvent, pluginNameEvent, projectWith, versionEvent } from "./testProject";
 
 let root: string;
 let folder: string;
@@ -185,6 +185,14 @@ describe("correctPaths", () => {
         const project = flp([versionEvent(), pluginEvent(`${original}\0`, "/Users/gone/clap.wav\0")]);
         const corrected = await correct(project, { p0: "Samples/hat.wav", p1: "Samples/clap.wav" });
         expect(corrected).toEqual({ project, uncorrected: ["p1"] });
+    });
+
+    it("counts on FL Studio's own plugins to find a sample by its name, unless another has it", async () => {
+        add("Song", "Samples", "loop.wav");
+        const project = flp([versionEvent(), pluginNameEvent("Slicex"), pluginEvent("/Users/gone/loop.wav\0")]);
+        expect(await correct(project, { p0: "Samples/loop.wav" })).toEqual({ project, uncorrected: [] });
+        add("Song", "Other", "loop.wav");
+        expect(await correct(project, { p0: "Samples/loop.wav" })).toEqual({ project, uncorrected: ["p0"] });
     });
 
     it("refuses a sample the project doesn't have, or a path outside its folder", async () => {
