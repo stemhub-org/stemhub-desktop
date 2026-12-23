@@ -1,19 +1,21 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type OpenDialogOptions, type Tray } from "electron";
+import { autoUpdater } from "electron-updater";
+import { app, autoUpdater as systemUpdater, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type OpenDialogOptions, type Tray } from "electron";
 import { exchangeCode } from "./api/signIn";
 import { BrowserSignIn, serveBrowserSignIn } from "./browserSignIn";
 import { trustSystemCertificates } from "./certificates";
-import { API_URL, SITE_URL } from "./config";
+import { API_URL, IS_MAC_SIGNED, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
 import { leaveDiskImage } from "./diskImage";
-import { APP_ID } from "../shared/appId";
+import { APP_ID, RELEASES } from "../shared/appId";
 import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { applicationFolders } from "./files/applications";
 import { documentsFolder, foldersThere } from "./files/systemFolders";
 import { linkIn, readLink, registerLinks } from "./links";
+import { keepLog } from "./log";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
 import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
@@ -22,6 +24,7 @@ import { BOX_WIDTH, boxBounds, serveSaveBox, type SaveBox } from "./saveBox";
 import { Session } from "./session";
 import { Preferences, serveSettings } from "./settings";
 import { serveSession } from "./sessionIpc";
+import { serveUpdates, type Updates } from "./updates";
 import { BUTTONS_HEIGHT, frameOptions, serveWindowFrame, type WindowFrame } from "./windowFrame";
 
 // Set by electron-vite while developing: the renderer comes from its dev server.
@@ -43,6 +46,7 @@ protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
+const LOG_FILE = join(app.getPath("userData"), "logs", "stemhub.log");
 const LOGIN = openAtLogin(app, process.platform, process.argv);
 
 /** The app's window, when it is open. The corner box and the menu have their own. */
@@ -244,7 +248,7 @@ function startCore(session: Session): void {
             menu?.refresh();
         },
     };
-    const settings = serveSettings({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, send: (channel, now) => mainWindow?.webContents.send(channel, now), preferences, login, appVersion: app.getVersion(), onSetUp: () => opened?.wake() });
+    const settings = serveSettings({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, send: (channel, now) => mainWindow?.webContents.send(channel, now), preferences, login, appVersion: app.getVersion(), onSetUp: () => opened?.wake(), showLog: () => shell.showItemInFolder(LOG_FILE) });
     const projects = openProjects(() => opened?.projects ?? null);
     // Even if the rest fails to start: with no window open, it is the only way to the app.
     const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
@@ -275,6 +279,7 @@ function startCore(session: Session): void {
             box?.sent(sent);
         },
     });
+    const updates = openUpdates(closeBeforeQuitting(opening), () => menu?.refresh());
     opening
         .then((core) => {
             powerMonitor.on("resume", core.wake);
@@ -290,6 +295,7 @@ function startCore(session: Session): void {
                 core,
                 lastSave: last,
                 login,
+                updates,
                 isSignedIn: () => session.token !== null,
                 openWindow: (onClosed) => openMenuWindow(shown, onClosed),
                 openApp: (target) => showWindow(pathOf(target)),
@@ -306,24 +312,57 @@ function startCore(session: Session): void {
             });
         })
         .catch((error: unknown) => console.error("Couldn't open the saves:", error));
-    closeBeforeQuitting(opening);
 }
 
-/** A save being copied is finished first. */
-function closeBeforeQuitting(opening: Promise<Core>): void {
+/** A save being copied is finished first. Gives what does it before that. */
+function closeBeforeQuitting(opening: Promise<Core>): () => Promise<void> {
     let isClosed = false;
-    app.on("will-quit", (event) => {
-        if (isClosed) return;
-        event.preventDefault();
-        void opening
+    let closing: Promise<void> | null = null;
+    const close = () =>
+        (closing ??= opening
             .then((core) => core.close())
             .catch((error: unknown) => console.error("Couldn't close the saves:", error))
             .finally(() => {
                 isClosed = true;
-                // Not at once: Electron ignores it while it still handles this event.
-                setImmediate(() => app.quit());
-            });
+            }));
+    app.on("will-quit", (event) => {
+        if (isClosed) return;
+        event.preventDefault();
+        // Not at once: Electron ignores it while it still handles this event.
+        void close().then(() => setImmediate(() => app.quit()));
     });
+    return close;
+}
+
+/** The app's own new versions. */
+function openUpdates(close: () => Promise<void>, onChange: () => void): Updates {
+    // It would tell each error twice.
+    autoUpdater.logger = null;
+    return serveUpdates({
+        ipc: ipcMain,
+        appOrigin: PAGES_ORIGIN,
+        send: (channel, update) => mainWindow?.webContents.send(channel, update),
+        updater: autoUpdater,
+        system: process.platform === "darwin" ? systemUpdater : null,
+        installsItself: process.platform !== "darwin" || IS_MAC_SIGNED,
+        onChange,
+        close,
+        relaunch: () => {
+            app.relaunch();
+            app.quit();
+        },
+        openDownload: () => void shell.openExternal(`https://github.com/${RELEASES.owner}/${RELEASES.repo}/releases/latest`),
+    });
+}
+
+/** What goes wrong anywhere in the app is in its log. */
+function logEverything(): void {
+    keepLog({ file: LOG_FILE, about: `StemHub ${app.getVersion()} on ${process.platform} ${process.getSystemVersion()} (${process.arch})` });
+    process.on("uncaughtExceptionMonitor", (error) => console.error("Unexpected error:", error));
+    process.on("unhandledRejection", (error) => console.error("Unexpected error:", error));
+    app.on("render-process-gone", (_event, page, { reason }) => console.error(`The page ${page.getURL().split("?")[0]} stopped: ${reason}`));
+    app.on("child-process-gone", (_event, { type, reason }) => console.error(`${type} stopped: ${reason}`));
+    app.on("web-contents-created", (_event, page) => page.on("console-message", ({ level, message }) => level === "error" && console.error("In a page:", message)));
 }
 
 /** Opening the app again shows the window it already has. */
@@ -386,14 +425,15 @@ app.on("open-url", (event, link) => {
 });
 
 // One app at a time: two would each have their own idea of the session.
-if (app.requestSingleInstanceLock())
+if (app.requestSingleInstanceLock()) {
+    logEverything();
     app.whenReady().then(start).catch((error: unknown) => {
         // Nothing may be on the screen yet.
         console.error("Couldn't start:", error);
         dialog.showErrorBox("StemHub couldn't start", error instanceof Error ? error.message : String(error));
         app.quit();
     });
-else app.quit();
+} else app.quit();
 
 // Auto-save goes on without a window: only "Quit" ends the app. Electron quits if nobody listens.
 app.on("window-all-closed", () => undefined);

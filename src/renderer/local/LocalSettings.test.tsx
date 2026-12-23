@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/ToastProvider";
 import type { LocalProjects } from "../../shared/projects";
+import type { StemhubBridge } from "../../shared/bridge";
 import type { AppSettings } from "../../shared/settings";
 import { LocalSettings } from "./LocalSettings";
 
@@ -11,10 +12,11 @@ const SETTINGS: AppSettings = { afterSave: "box", opensAtLogin: false, isSetUp: 
 
 let told: (settings: AppSettings) => void;
 const change = vi.fn();
+const showLog = vi.fn();
 const stop = vi.fn();
 const doIt = vi.fn(async () => null);
 async function open(read: () => Promise<AppSettings | null> = async () => SETTINGS) {
-    window.stemhub.settings = { read, change, onChange: (listener) => ((told = listener), stop) };
+    window.stemhub.settings = { read, change, showLog, onChange: (listener) => ((told = listener), stop) };
     window.stemhub.projects = { ...window.stemhub.projects, act: doIt, read: async () => PROJECTS };
     const view = render(<ToastProvider><MemoryRouter initialEntries={["/local/settings"]}><LocalSettings /></MemoryRouter></ToastProvider>);
     await act(async () => undefined);
@@ -28,7 +30,7 @@ it("shows what this computer does, and changes it", async () => {
     const view = await open();
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
     expect(within(screen.getByRole("main")).getByText("~/Projects")).toBeTruthy();
-    expect(screen.getByText("StemHub 1.2.3")).toBeTruthy();
+    expect(screen.getByText("You have StemHub 1.2.3.")).toBeTruthy();
     expect(picked()).toEqual([expect.stringContaining("Show the message box")]);
     fireEvent.click(screen.getByRole("radio", { name: /Ask for a message/ }));
     expect(change).toHaveBeenLastCalledWith({ afterSave: "ask" });
@@ -40,6 +42,28 @@ it("shows what this computer does, and changes it", async () => {
     expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "add_folder" });
     view.unmount();
     expect(stop).toHaveBeenCalledOnce();
+});
+
+it("shows the log to send", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Show the log" }));
+    expect(showLog).toHaveBeenCalledOnce();
+});
+
+it("looks for a new version, and installs it", async () => {
+    await open();
+    let tell: Parameters<StemhubBridge["updates"]["onChange"]>[0] = () => undefined;
+    vi.mocked(window.stemhub.updates.onChange).mock.calls.forEach(([listener]) => (tell = listener));
+    vi.mocked(window.stemhub.updates.check).mockResolvedValueOnce("StemHub is up to date.");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Check for updates" })));
+    expect(screen.getByText("StemHub is up to date.")).toBeTruthy();
+    act(() => tell({ version: "2.0.0", isReady: false }));
+    expect(screen.queryByText("StemHub is up to date.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    act(() => tell({ version: "2.0.0", isReady: true }));
+    expect(screen.getByText(/2\.0\.0 is ready/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Restart to update" }));
+    expect(window.stemhub.updates.install).toHaveBeenCalledTimes(2);
 });
 
 it("leads to the account's own, on the website", async () => {

@@ -1,7 +1,7 @@
 // The installers: a .dmg for macOS, an .exe for Windows (npm run package).
 import type { Configuration } from "electron-builder";
-import { emptySettings, macSigning } from "./scripts/signing";
-import { APP_ID, LINK_SCHEME } from "./src/shared/appId";
+import { emptySettings, isMacSigned, macSigning } from "./scripts/signing";
+import { APP_ID, LINK_SCHEME, RELEASES } from "./src/shared/appId";
 
 // Before electron-builder reads them.
 for (const name of emptySettings(process.env)) delete process.env[name];
@@ -29,8 +29,9 @@ const config: Configuration = {
     mac: {
         category: "public.app-category.music",
         icon: "build/icon-mac.png",
-        // One download for Intel and Apple silicon.
-        target: { target: "dmg", arch: "universal" },
+        // One download for Intel and Apple silicon. The .zip is what an app that can update itself downloads.
+        target: ["dmg", ...(isMacSigned(process.env) ? ["zip"] : [])].map((target) => ({ target, arch: "universal" })),
+        artifactName: "StemHub-${version}.${ext}",
         ...macSigning(process.env),
         entitlements: "build/entitlements.mac.plist",
         entitlementsInherit: "build/entitlements.mac.plist",
@@ -42,11 +43,11 @@ const config: Configuration = {
             ]),
         ),
     },
-    dmg: { artifactName: "StemHub-${version}.${ext}" },
     win: { icon: "build/icon-win.png", target: { target: "nsis", arch: "x64" } },
     // For the user only, so that no administrator is needed.
     nsis: { artifactName: "StemHub-Setup-${version}.${ext}", oneClick: true, perMachine: false, include: "build/installer.nsh" },
-    publish: null,
+    // Where the installed app looks for its updates. Published by the installers workflow, not from here.
+    publish: { provider: "github", ...RELEASES },
 };
 
 export default config;

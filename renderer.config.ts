@@ -1,6 +1,7 @@
 // How the renderer reaches the web app's code, shared by the app build
 // (electron.vite.config.ts) and the tests (vitest.config.mts).
 import { resolve } from "node:path";
+import { isMacSigned } from "./scripts/signing";
 
 export const FRONTEND_DIR = resolve(__dirname, "stemhub/frontend");
 
@@ -57,12 +58,13 @@ function checkEncrypted(name: string, address: string): void {
     if (url?.protocol !== "https:" && !(url?.protocol === "http:" && url.hostname === "localhost")) throw new Error(`${name} must start with https://`);
 }
 
-/** The same addresses for the app core, filled in at build time too. */
+/** The same addresses for the app core, filled in at build time too, and whether it can update itself on macOS. */
 export function mainDefine(env: Env, mode: string): Record<string, string> {
     const { api, site } = addresses(env, mode);
     return {
         "process.env.STEMHUB_API_URL": JSON.stringify(api),
         "process.env.STEMHUB_SITE_URL": JSON.stringify(site),
+        "process.env.STEMHUB_IS_MAC_SIGNED": JSON.stringify(String(isMacSigned(env))),
     };
 }
 

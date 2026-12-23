@@ -1,11 +1,13 @@
 // The app's settings on this computer. Those of the account are the website's.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { Button } from "@/components/ui/Button";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
 import { SETTINGS_PATHS } from "../modes";
 import { Switch } from "../Switch";
 import { useSettings } from "../useSettings";
 import { AfterSaveChoices } from "./AfterSaveChoices";
+import { AppVersion } from "./AppVersion";
 import { FolderBar } from "./FolderBar";
 import { useAct } from "./useAct";
 import { useLocalProjects } from "./useLocalProjects";
@@ -36,7 +38,10 @@ export function LocalSettings() {
                         <Part title="Your account" text="Your profile, your password and your account are the same on the website.">
                             <Link to={SETTINGS_PATHS.web} className="relative self-start caps-label underline underline-offset-4 focus-corners">Account settings</Link>
                         </Part>
-                        <p className="text-xs text-foreground-muted">StemHub {settings.appVersion}</p>
+                        <AppVersion version={settings.appVersion} />
+                        <Part title="Something went wrong?" text="StemHub keeps a log of its errors on this computer. Send it to us, with what you were doing. It can name your folders and projects.">
+                            <Button variant="secondary" size="sm" className="self-start" onClick={() => window.stemhub.settings.showLog()}>Show the log</Button>
+                        </Part>
                     </>
                 ) : (
                     <LoadingSteps label="Loading the settings" />

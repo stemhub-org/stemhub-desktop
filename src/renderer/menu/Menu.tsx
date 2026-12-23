@@ -29,7 +29,7 @@ export function Menu() {
     }, []);
 
     if (!state) return null;
-    const { isSignedIn, activity, pausedUntil, opensAtLogin } = state;
+    const { isSignedIn, activity, pausedUntil, opensAtLogin, update } = state;
 
     return (
         // Scrolls on a screen too small for it.
@@ -40,6 +40,13 @@ export function Menu() {
                 {isSignedIn && activity !== null && activity.length > 0 && (
                     <Section>
                         <Activity activity={activity} />
+                    </Section>
+                )}
+                {update && (
+                    <Section>
+                        <Button variant="secondary" size="sm" className="w-full" onClick={() => window.menu.installUpdate()}>
+                            {update.isReady ? `Restart to update to ${update.version}` : `Download StemHub ${update.version}`}
+                        </Button>
                     </Section>
                 )}
                 <div className="flex flex-col p-2">

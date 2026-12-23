@@ -13,6 +13,7 @@ const bridge: MenuBridge = {
     openAtLogin: (isOn) => ipcRenderer.send(MENU_CHANNELS.openAtLogin, isOn),
     writeMessage: () => ipcRenderer.send(MENU_CHANNELS.writeMessage),
     open: (target) => ipcRenderer.send(MENU_CHANNELS.open, target),
+    installUpdate: () => ipcRenderer.send(MENU_CHANNELS.installUpdate),
     quit: () => ipcRenderer.send(MENU_CHANNELS.quit),
     resize: (height) => ipcRenderer.send(MENU_CHANNELS.resize, height),
     close: () => ipcRenderer.send(MENU_CHANNELS.close),

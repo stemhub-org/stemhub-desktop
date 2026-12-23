@@ -86,6 +86,7 @@ interface Options {
     appVersion: string;
     /** The user has just gone through the first launch. */
     onSetUp: () => void;
+    showLog: () => void;
 }
 
 export interface ServedSettings {
@@ -94,7 +95,7 @@ export interface ServedSettings {
 }
 
 /** Opens them to the app's own pages. */
-export function serveSettings({ ipc, appOrigin, send, preferences, login, appVersion, onSetUp }: Options): ServedSettings {
+export function serveSettings({ ipc, appOrigin, send, preferences, login, appVersion, onSetUp, showLog }: Options): ServedSettings {
     const fromApp = ({ senderFrame }: SettingsEvent) => senderFrame !== null && isAppUrl(senderFrame.url, appOrigin);
     const settings = (): AppSettings => ({ afterSave: preferences.afterSave, opensAtLogin: login.isOn(), isSetUp: preferences.isSetUp, appVersion });
     const refresh = () => send(SETTINGS_CHANNELS.changed, settings());
@@ -107,6 +108,9 @@ export function serveSettings({ ipc, appOrigin, send, preferences, login, appVer
         else preferences.change(change.data);
         if ("isSetUp" in change.data) onSetUp();
         refresh();
+    });
+    ipc.on(SETTINGS_CHANNELS.showLog, (event) => {
+        if (fromApp(event)) showLog();
     });
     return { refresh };
 }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ApiError } from "../api/errors";
 import type { Core } from "../core";
 import type { PanelWindow } from "../panelWindow";
+import type { Updates } from "../updates";
 import { isAppUrl } from "../routes";
 import { fileNameOf } from "../versionNames";
 import { MENU_CHANNELS, type MenuState, type MenuTarget } from "../../shared/menu";
@@ -32,6 +33,7 @@ export interface MenuOptions {
     isSignedIn: () => boolean;
     lastSave: Pick<LastSaveKeeper, "get">;
     login: Pick<OpenAtLogin, "isOn" | "set">;
+    updates: Updates;
     openApp: (target: MenuTarget) => void;
     writeMessage: () => void;
     quit: () => void;
@@ -46,7 +48,7 @@ export interface Menu {
     forget(): void;
 }
 
-export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSave, login, openApp, writeMessage, quit }: MenuOptions): Menu {
+export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSave, login, updates, openApp, writeMessage, quit }: MenuOptions): Menu {
     let window: PanelWindow | null = null;
     let closedAt = 0;
     let activity: MenuState["activity"] = null;
@@ -68,6 +70,7 @@ export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSa
             lastSave: lastSave.get(),
             activity,
             opensAtLogin: login.isOn(),
+            update: updates.get(),
         };
     };
     const refresh = () => window?.send(MENU_CHANNELS.changed, state());
@@ -106,6 +109,7 @@ export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSa
         const target = targetSchema.safeParse(value);
         if (target.success) choose(() => openApp(target.data));
     });
+    on(MENU_CHANNELS.installUpdate, () => choose(updates.install));
     on(MENU_CHANNELS.quit, () => choose(quit));
     on(MENU_CHANNELS.close, () => window?.close());
     on(MENU_CHANNELS.resize, (height) => {

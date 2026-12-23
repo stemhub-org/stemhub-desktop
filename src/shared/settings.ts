@@ -4,6 +4,7 @@ export const SETTINGS_CHANNELS = {
     read: "settings:read",
     changed: "settings:changed",
     change: "settings:change",
+    showLog: "settings:show-log",
 } as const;
 
 /**
@@ -31,4 +32,6 @@ export interface SettingsBridge {
     /** Gives what stops listening. */
     onChange(listener: (settings: AppSettings) => void): () => void;
     change(change: SettingsChange): void;
+    /** Shows the file of the app's errors in its folder. */
+    showLog(): void;
 }

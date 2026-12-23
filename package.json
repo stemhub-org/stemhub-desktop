@@ -44,6 +44,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "electron": "^45.6.2",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "electron-vite": "^5.0.0",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4",

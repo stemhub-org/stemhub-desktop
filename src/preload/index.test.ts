@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { PROJECTS_CHANNELS } from "../shared/projects";
 import { SETTINGS_CHANNELS } from "../shared/settings";
+import { UPDATES_CHANNELS } from "../shared/updates";
 import { FRAME_CHANNELS, OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type StemhubBridge } from "../shared/bridge";
 
 const electron = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ let onOpenPage: StemhubBridge["onOpenPage"];
 let frame: StemhubBridge["frame"];
 let projects: StemhubBridge["projects"];
 let settings: StemhubBridge["settings"];
+let updates: StemhubBridge["updates"];
 beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
@@ -22,7 +24,7 @@ beforeEach(async () => {
     await import("./index");
     const [name, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls[0] as [string, StemhubBridge];
     expect(name).toBe("stemhub");
-    ({ session, onOpenPage, frame, projects, settings } = bridge);
+    ({ session, onOpenPage, frame, projects, settings, updates } = bridge);
 });
 
 it("knows the session before the page runs", () => {
@@ -102,6 +104,24 @@ it("opens this computer's settings to their page", async () => {
     expect(channel).toBe(SETTINGS_CHANNELS.changed);
     forward({}, { afterSave: "ask" });
     expect(listener).toHaveBeenCalledExactlyOnceWith({ afterSave: "ask" });
+    stop();
+    expect(electron.ipcRenderer.off).toHaveBeenLastCalledWith(channel, forward);
+});
+
+it("opens the app's updates and its log to the settings", async () => {
+    electron.ipcRenderer.invoke.mockResolvedValueOnce(null).mockResolvedValueOnce("StemHub is up to date.");
+    expect(await updates.read()).toBeNull();
+    expect(await updates.check()).toBe("StemHub is up to date.");
+    expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[UPDATES_CHANNELS.read], [UPDATES_CHANNELS.check]]);
+    updates.install();
+    settings.showLog();
+    expect(electron.ipcRenderer.send.mock.calls).toEqual([[UPDATES_CHANNELS.install], [SETTINGS_CHANNELS.showLog]]);
+    const listener = vi.fn();
+    const stop = updates.onChange(listener);
+    const [channel, forward] = electron.ipcRenderer.on.mock.calls.at(-1) as [string, (event: unknown, update: unknown) => void];
+    expect(channel).toBe(UPDATES_CHANNELS.changed);
+    forward({}, { version: "2.0.0", isReady: true });
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ version: "2.0.0", isReady: true });
     stop();
     expect(electron.ipcRenderer.off).toHaveBeenLastCalledWith(channel, forward);
 });

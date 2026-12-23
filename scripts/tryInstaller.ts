@@ -1,14 +1,16 @@
 // Installs the app from dist/, opens it, and checks that the system gives it the stemhub:// links.
 // Only for GitHub's computers: it installs the app for real, then removes it.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { basename, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 if (!process.env.CI) throw new Error("This installs the app on this computer: only for CI.");
 
 const IS_MAC = process.platform === "darwin";
 const PORT = 9333;
+const UPDATES_PORT = 9444;
 /** How long the app has to answer each question. */
 const ANSWER_MS = 3_000;
 const PROJECT_LINK = "stemhub://projects/00000000-0000-4000-8000-000000000000";
@@ -77,7 +79,7 @@ async function inPage<T>(expression: string): Promise<T> {
         return await new Promise((resolve, reject) => {
             setTimeout(() => reject(new Error("The window takes too long")), ANSWER_MS).unref();
             socket.onerror = () => reject(new Error("The window doesn't answer"));
-            socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } }));
+            socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true } }));
             socket.onmessage = ({ data }) => resolve(JSON.parse(String(data)).result.result.value);
         });
     } finally {
@@ -89,13 +91,45 @@ const isOn = (path: string) => inPage<boolean>(`location.pathname === ${JSON.str
 
 const step = (message: string) => console.log(`- ${message}`);
 
+const open = () =>
+    // Windows only shows what the app says when asked to.
+    spawn(executable, [`--remote-debugging-port=${PORT}`], { stdio: "inherit", env: { ...process.env, ELECTRON_ENABLE_LOGGING: "1" } });
+
+/** Gives the installed app this same installer as a newer version: it must download it, install it and start again. */
+async function tryUpdate(): Promise<void> {
+    const release = readFileSync(join("dist", "latest.yml"), "utf8").replace(/^version: .*$/m, "version: 99.0.0");
+    const server = createServer(({ url }, answer) => {
+        const file = join("dist", basename(new URL(url!, "http://localhost").pathname));
+        if (file.endsWith("latest.yml")) answer.end(release);
+        else if (existsSync(file) && file.endsWith(".exe")) answer.end(readFileSync(file));
+        else answer.writeHead(404).end();
+    }).listen(UPDATES_PORT, "127.0.0.1");
+    // Where the app looks for its updates. The new version brings it back as it was.
+    const source = join(executable, "..", "resources", "app-update.yml");
+    if (!readFileSync(source, "utf8").includes("provider: github")) throw new Error("The app doesn't know where its updates are");
+    writeFileSync(source, `provider: generic\nurl: http://127.0.0.1:${UPDATES_PORT}\nupdaterCacheDirName: stemhub-desktop-updater\n`);
+    try {
+        open();
+        const ready = () => inPage<string | undefined>("window.stemhub.updates.read().then((update) => update?.isReady && update.version)");
+        await until("the update to be downloaded", async () => (await ready()) === "99.0.0", 120);
+        step("it downloads its new version");
+        await inPage("window.stemhub.updates.install()");
+        await until("the update to be installed", () => readFileSync(source, "utf8").includes("provider: github"), 120);
+        await until("the new version to start", isRunning);
+        step("it installs it and starts again");
+    } finally {
+        server.close();
+        server.closeAllConnections();
+        await quit();
+    }
+}
+
 const executable = await install();
 step(`installed: ${executable}`);
 await quit();
 
 try {
-    // Windows only shows what the app says when asked to.
-    spawn(executable, [`--remote-debugging-port=${PORT}`], { stdio: "inherit", env: { ...process.env, ELECTRON_ENABLE_LOGGING: "1" } });
+    open();
     await until("the sign-in page", () => isOn("/login"));
     step("it opens on the sign-in page");
 
@@ -109,6 +143,12 @@ try {
     openLink("stemhub://open");
     await until("a link to start the app", isRunning);
     step("a link starts the app");
+
+    // macOS only lets a signed app update itself.
+    if (!IS_MAC) {
+        await quit();
+        await tryUpdate();
+    }
 } catch (error) {
     console.log("The app's windows:", await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(ANSWER_MS) }).then((answer) => answer.text(), String));
     console.log("The page:", await inPage("location.href + '\\n' + document.body.innerText").catch(String));

@@ -5,7 +5,7 @@ import { Menu } from "./Menu";
 
 const PAUSE_END = new Date(2026, 11, 23, 17, 42).getTime();
 const V16: LastSave = { versionId: "a", projectName: "Night Drive", number: 16, dawName: "Some DAW", message: null, savedAt: new Date(2026, 11, 23, 16, 42).getTime(), isSent: true };
-const STATE: MenuState = { isSignedIn: true, pausedUntil: null, waiting: { count: 0, problem: null }, refused: { count: 0, problem: null }, notSaved: [], lastSave: V16, activity: null, opensAtLogin: false };
+const STATE: MenuState = { isSignedIn: true, pausedUntil: null, waiting: { count: 0, problem: null }, refused: { count: 0, problem: null }, notSaved: [], lastSave: V16, activity: null, opensAtLogin: false, update: null };
 const ITEM = {
     item: {
         id: "version_saved:1",
@@ -21,7 +21,7 @@ const ITEM = {
 };
 
 let change: (state: MenuState) => void;
-const bridge = { pause: vi.fn(), openAtLogin: vi.fn(), writeMessage: vi.fn(), open: vi.fn(), quit: vi.fn(), resize: vi.fn(), close: vi.fn() };
+const bridge = { pause: vi.fn(), openAtLogin: vi.fn(), writeMessage: vi.fn(), open: vi.fn(), installUpdate: vi.fn(), quit: vi.fn(), resize: vi.fn(), close: vi.fn() };
 const open = async (state: Partial<MenuState> = {}) => {
     window.menu = {
         ...bridge,
@@ -123,4 +123,12 @@ describe("the menu's page", () => {
         click("Sign in");
         expect(bridge.open).toHaveBeenCalledExactlyOnceWith({ page: "home" });
     });
+});
+
+it("offers the app's new version", async () => {
+    await open({ update: { version: "2.0.0", isReady: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Restart to update to 2.0.0" }));
+    expect(bridge.installUpdate).toHaveBeenCalledOnce();
+    act(() => change({ ...STATE, update: { version: "2.0.0", isReady: false } }));
+    expect(screen.getByRole("button", { name: "Download StemHub 2.0.0" })).toBeTruthy();
 });

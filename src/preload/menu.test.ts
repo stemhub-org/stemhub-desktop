@@ -21,6 +21,7 @@ it("gives the menu's page what it shows and does, not the session", async () => 
     menu.openAtLogin(false);
     menu.writeMessage();
     menu.open({ page: "settings" });
+    menu.installUpdate();
     menu.quit();
     menu.resize(100);
     menu.close();
@@ -29,6 +30,7 @@ it("gives the menu's page what it shows and does, not the session", async () => 
         [MENU_CHANNELS.openAtLogin, false],
         [MENU_CHANNELS.writeMessage],
         [MENU_CHANNELS.open, { page: "settings" }],
+        [MENU_CHANNELS.installUpdate],
         [MENU_CHANNELS.quit],
         [MENU_CHANNELS.resize, 100],
         [MENU_CHANNELS.close],

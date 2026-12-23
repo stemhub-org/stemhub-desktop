@@ -67,12 +67,13 @@ describe("the settings opened to the pages", () => {
     let listeners: Map<string, (event: { senderFrame: { url: string } | null }, ...args: unknown[]) => unknown>;
     const send = vi.fn();
     const onSetUp = vi.fn();
+    const showLog = vi.fn();
     const login = { isOn: vi.fn<() => boolean | null>(), set: vi.fn() };
     const ask = (channel: string, value?: unknown, url = `${APP}/index.html`) => listeners.get(channel)!({ senderFrame: { url } }, value);
     const serve = () => {
         listeners = new Map();
         const register = (channel: string, listener: Parameters<typeof listeners.set>[1]) => listeners.set(channel, listener);
-        return serveSettings({ ipc: { handle: register, on: register }, appOrigin: APP, send, preferences: new Preferences(file), login, appVersion: "1.2.3", onSetUp });
+        return serveSettings({ ipc: { handle: register, on: register }, appOrigin: APP, send, preferences: new Preferences(file), login, appVersion: "1.2.3", onSetUp, showLog });
     };
     beforeEach(() => {
         send.mockReset();
@@ -101,6 +102,14 @@ describe("the settings opened to the pages", () => {
         ask(SETTINGS_CHANNELS.change, { isSetUp: true });
         expect(onSetUp).toHaveBeenCalledOnce();
         expect(ask(SETTINGS_CHANNELS.read)).toMatchObject({ isSetUp: true, afterSave: "box" });
+    });
+
+    it("show the log", () => {
+        serve();
+        ask(SETTINGS_CHANNELS.showLog, undefined, "https://evil.test/");
+        expect(showLog).not.toHaveBeenCalled();
+        ask(SETTINGS_CHANNELS.showLog);
+        expect(showLog).toHaveBeenCalledOnce();
     });
 
     it("take nothing from other pages, nor anything else", () => {

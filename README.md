@@ -26,6 +26,8 @@ The app opens on Local mode, or on the login page when you are signed out.
 | `npm test` | Tests (Vitest); `npm run test:coverage` also checks that 80% of the code is covered |
 | `npm run typecheck` | TypeScript, this repository and the web app's files it imports |
 
+GitHub checks a pull request on Windows only: it is often short of Macs. Before opening one, run `npm run typecheck`, `npm run test:coverage` and `npm run build` on a Mac. GitHub does it on both once merged into `dev` or `main`.
+
 Settings, written into the app when it is built (or started with `npm run dev`):
 
 | Variable | Default | |
@@ -34,8 +36,6 @@ Settings, written into the app when it is built (or started with `npm run dev`):
 | `STEMHUB_SITE_URL` | `https://stemhub.fr` | The website, where the pages the app doesn't have open |
 
 ## How the pages are shared with the web
-
-GitHub checks a pull request on Windows only: it is often short of Macs. Before opening one, run `npm run typecheck`, `npm run test:coverage` and `npm run build` on a Mac. GitHub does it on both once merged into `dev` or `main`.
 
 The app does not copy the web app's pages. The [Stemhub](https://github.com/stemhub-org/Stemhub) repository is a submodule in `stemhub/`, and the renderer imports the pages from `stemhub/frontend/app` with the frontend's `@/` alias (`renderer.config.ts`). A fix to a page shows up on the website and, once the submodule is updated, in the app. The tests read the save format's examples from it too (`stemhub/backend/contracts/`).
 
@@ -62,6 +62,7 @@ The main process (`src/main/`) does the work, with or without a window open. The
 
 - **`index.ts`** opens the window. Closing it leaves the app in the menu bar (macOS) or the notification area (Windows): only "Quit" ends it. Once built, the app is served from `app://stemhub` (`routes.ts`), which the backend allows (CORS, `stemhub/backend/src/stemhub/main.py`), with a content security policy. Links that open a new window or leave the app open in the browser; file: and javascript: links open nothing.
 - **`windowFrame.ts`** is the window's side of its own title bar, in `src/renderer/frame/`: the system only draws the window's buttons over it. The bar moves the window, says what auto-save does (its panel shows the last save and the watched folders, and pauses for an hour) and switches between the app's two modes: Local (`/local`, the projects on this computer, where the app opens) and Web (the website's pages, on their own paths). `frame.css` makes the website's pages, unchanged, fit under the bar.
+- **`log.ts`** keeps the app's errors in `logs/stemhub.log`, in its data folder: Settings > "Show the log". Nothing is sent by itself.
 - **`session.ts`** keeps the access token, for the pages and the core alike. The web app's `lib/authToken.ts` is replaced by `src/renderer/authToken.ts`, so signing in or out on the web's pages does it for the whole app. "Remember me" writes the token to the user's app data, encrypted by the system (Keychain, DPAPI); it starts ticked in the app, as auto-save needs a session.
 - **`browserSignIn.ts`** signs in through the user's browser, with Google or not: it opens the website's `/auth/app` page, which gives a code back through a `stemhub://` link. The code only works with a secret the app keeps (PKCE), so a link nobody asked for does nothing.
 - **`links.ts`** reads the `stemhub://` links: `sign-in?code=…` and `projects/<id>`. Any other only shows the app. While developing, they reach the app on Windows only: macOS sends them to an installed app, whose `Info.plist` has the scheme. On macOS, sign in with an email instead, or try an installer.
@@ -93,7 +94,7 @@ The main process (`src/main/`) does the work, with or without a window open. The
 
 `npm run package` makes `StemHub-<version>.dmg` on macOS (Intel and Apple silicon) and `StemHub-Setup-<version>.exe` on Windows, as set in `electron-builder.config.ts`. Each system makes its own. It needs `STEMHUB_API_URL`, and refuses an address without https, except `http://localhost:…` to try an installer.
 
-The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A pull request that changes how they are made tries the Windows one too, without keeping it. In the repository's settings (Secrets and variables > Actions):
+The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A tag also prepares a release with both, as a draft. A pull request that changes how they are made tries the Windows one too, without keeping it. In the repository's settings (Secrets and variables > Actions):
 
 | Name | | |
 |------|---|---|
@@ -101,6 +102,8 @@ The [installers workflow](.github/workflows/installers.yml) makes both on GitHub
 | `STEMHUB_SITE_URL` | variable | The website, `https://stemhub.fr` if not set |
 | `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD` | secrets | The "Developer ID Application" certificate: the `.p12` file in base64, and its password |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | secrets | The Apple account that has Apple check the app (notarization) |
+
+**A new version for everyone**: change `version` in `package.json`, push the tag, then publish the draft in Releases once you have tried it. The installed apps look there every 4 hours (`src/main/updates.ts`): they download it, then install it when they quit or when the user clicks "Restart to update". A Mac app without the certificate can't: it only offers to download it. To refuse the older versions, set `STEMHUB_MIN_APP_VERSION` on the backend.
 
 - **macOS, without the certificate**: the app works, but macOS blocks it after a download. To open it: System Settings > Privacy & Security > "Open Anyway". After each new version, macOS also asks again for access to the folders, and for the Mac's password to read the saved session.
 - **Windows**: not signed for the beta. SmartScreen warns: "More info" > "Run anyway".

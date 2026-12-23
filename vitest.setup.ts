@@ -16,7 +16,8 @@ beforeEach(() => {
         onOpenPage: vi.fn(),
         frame: { autoSave: vi.fn(async () => null), onAutoSave: vi.fn(() => vi.fn()), pause: vi.fn(), showTheme: vi.fn() },
         projects: { read: vi.fn(async () => null), refresh: vi.fn(), onChange: vi.fn(() => vi.fn()), planRestore: vi.fn(async () => ({ problem: "" })), act: vi.fn(async () => null), found: vi.fn(async () => null) },
-        settings: { read: vi.fn(async () => null), onChange: vi.fn(() => vi.fn()), change: vi.fn() },
+        settings: { read: vi.fn(async () => null), onChange: vi.fn(() => vi.fn()), change: vi.fn(), showLog: vi.fn() },
+        updates: { read: vi.fn(async () => null), onChange: vi.fn(() => vi.fn()), check: vi.fn(async () => null), install: vi.fn() },
         session: {
             token: () => token,
             save: vi.fn((next: string) => { token = next; }),

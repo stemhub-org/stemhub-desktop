@@ -1,5 +1,6 @@
 // What the menu bar's menu and the app core tell each other (src/preload/menu.ts exposes it as window.menu).
 import type { ActivityItem } from "@/types/activity";
+import type { AppUpdate } from "./updates";
 
 export const MENU_CHANNELS = {
     read: "menu:read",
@@ -8,6 +9,7 @@ export const MENU_CHANNELS = {
     openAtLogin: "menu:open-at-login",
     writeMessage: "menu:write-message",
     open: "menu:open",
+    installUpdate: "menu:install-update",
     quit: "menu:quit",
     resize: "menu:resize",
     close: "menu:close",
@@ -41,6 +43,8 @@ export interface MenuState {
     activity: readonly { item: ActivityItem; projectId: string; projectName: string }[] | null;
     /** null: this can't be chosen here. */
     opensAtLogin: boolean | null;
+    /** A newer version of the app. */
+    update: AppUpdate | null;
 }
 
 /** What the menu opens in the app's window. */
@@ -55,6 +59,8 @@ export interface MenuBridge {
     /** Opens the corner box on the last version. */
     writeMessage(): void;
     open(target: MenuTarget): void;
+    /** Restarts the app in its new version, or opens the page to download it. */
+    installUpdate(): void;
     quit(): void;
     /** The menu's height, in pixels. */
     resize(height: number): void;

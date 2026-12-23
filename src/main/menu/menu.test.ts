@@ -24,6 +24,7 @@ const login = { isOn: vi.fn(() => false), set: vi.fn() };
 const openApp = vi.fn();
 const writeMessage = vi.fn();
 const quit = vi.fn();
+const install = vi.fn();
 const ask = (channel: string, ...args: unknown[]) => listeners.get(channel)!({ senderFrame: { url: `${APP}/menu.html` } }, ...args);
 const state = () => ask(MENU_CHANNELS.read) as MenuState;
 
@@ -51,6 +52,7 @@ beforeEach(() => {
         isSignedIn: () => isSignedIn,
         lastSave: { get: () => LAST },
         login,
+        updates: { get: () => ({ version: "2.0.0", isReady: true }), install },
         openApp,
         writeMessage,
         quit,
@@ -94,6 +96,7 @@ describe("the menu", () => {
             lastSave: LAST,
             activity: null,
             opensAtLogin: false,
+            update: { version: "2.0.0", isReady: true },
         });
         menu.refresh();
         menu.toggle();
@@ -168,12 +171,19 @@ describe("the menu", () => {
         expect(openApp).not.toHaveBeenCalled();
     });
 
+    it("installs the app's new version", () => {
+        menu.toggle();
+        ask(MENU_CHANNELS.installUpdate);
+        expect(windows[0]!.close).toHaveBeenCalledOnce();
+        expect(install).toHaveBeenCalledOnce();
+    });
+
     it("listens to no other page", () => {
         menu.toggle();
         for (const senderFrame of [null, { url: "https://evil.example/menu.html" }]) {
             const values: Record<string, unknown> = { [MENU_CHANNELS.open]: { page: "home" }, [MENU_CHANNELS.resize]: 100 };
             for (const [channel, listener] of listeners) expect(listener({ senderFrame }, values[channel] ?? true) ?? null).toBeNull();
         }
-        for (const action of [openApp, quit, writeMessage, pause, login.set, windows[0]!.close, windows[0]!.resize]) expect(action).not.toHaveBeenCalled();
+        for (const action of [openApp, install, quit, writeMessage, pause, login.set, windows[0]!.close, windows[0]!.resize]) expect(action).not.toHaveBeenCalled();
     });
 });

@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { FRAME_CHANNELS, OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type AutoSaveStatus, type StemhubBridge } from "../shared/bridge";
 import { PROJECTS_CHANNELS, type LocalProjects } from "../shared/projects";
 import { SETTINGS_CHANNELS, type AppSettings } from "../shared/settings";
+import { UPDATES_CHANNELS, type AppUpdate } from "../shared/updates";
 
 // Read once, before the page runs: the web app's code needs the token at once.
 let token = ipcRenderer.sendSync(SESSION_CHANNELS.read) as string | null;
@@ -42,6 +43,17 @@ const bridge: StemhubBridge = {
             return () => ipcRenderer.off(SETTINGS_CHANNELS.changed, forward);
         },
         change: (change) => ipcRenderer.send(SETTINGS_CHANNELS.change, change),
+        showLog: () => ipcRenderer.send(SETTINGS_CHANNELS.showLog),
+    },
+    updates: {
+        read: () => ipcRenderer.invoke(UPDATES_CHANNELS.read) as Promise<AppUpdate | null>,
+        onChange(listener) {
+            const forward = (_event: unknown, update: AppUpdate | null) => listener(update);
+            ipcRenderer.on(UPDATES_CHANNELS.changed, forward);
+            return () => ipcRenderer.off(UPDATES_CHANNELS.changed, forward);
+        },
+        check: () => ipcRenderer.invoke(UPDATES_CHANNELS.check) as Promise<string | null>,
+        install: () => ipcRenderer.send(UPDATES_CHANNELS.install),
     },
     session: {
         token: () => token,

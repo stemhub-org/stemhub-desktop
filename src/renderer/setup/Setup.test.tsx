@@ -26,7 +26,7 @@ const changed = vi.fn<(change: SettingsChange) => void>();
 
 async function open(path: string = SETUP_PATHS.projects) {
     const tellers = new Set<(settings: AppSettings) => void>();
-    window.stemhub.settings = {
+    window.stemhub.settings = { showLog: vi.fn(),
         read: async () => settings,
         onChange: (listener) => (tellers.add(listener), () => void tellers.delete(listener)),
         change: (change) => {
