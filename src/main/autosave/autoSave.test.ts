@@ -2,10 +2,10 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AutoSave, isCheckedAtStart, SeenMark, type AutoSaveOptions } from ".";
-import { networkError, signedOutError } from "../api/errors";
+import { ApiError, networkError, signedOutError } from "../api/errors";
 import { isInside } from "../files/folderFiles";
 import { SaveQueue, SaveStore } from "../saves";
 import { fakeServer, MAIN, ME, PROJECT } from "../saves/testServer";
@@ -193,6 +193,25 @@ describe("a file it doesn't know", () => {
         expect(history()[1]).toEqual(["Idea", "main: 2"]);
     });
 
+    it("keeps the order when the network comes back between two tries", async () => {
+        await close();
+        // Only what happens here makes it try again.
+        await open({ retryMs: 60_000 });
+        const offline = () => server.listProjects.mockRejectedValueOnce(networkError("offline"));
+        const waiting = () => auto.list().map(({ file, state, problem }) => [basename(file), state, problem]);
+        const problem = "Can't reach the StemHub server.";
+        offline();
+        save("Projects/Idea.flp", "one");
+        await vi.waitFor(() => expect(waiting()).toEqual([["Idea.flp", "waiting", problem]]));
+        offline();
+        save("Projects/Idea_2.flp", "two");
+        await vi.waitFor(() => expect(waiting()).toEqual([["Idea.flp", "waiting", problem], ["Idea_2.flp", "waiting", problem]]));
+        expect(server.listProjects).toHaveBeenCalledTimes(2);
+        save("Projects/Idea_3.flp", "three");
+        await settled();
+        expect(history()).toEqual([["Night Drive", "main: 0"], ["Idea", "main: 3"]]);
+    });
+
     it("goes on with its project offline too", async () => {
         await known("Projects/Night Drive.flp");
         await close();
@@ -321,9 +340,11 @@ describe("a file it isn't sure about", () => {
         rmSync(file);
         const first = save("Projects/a/Idea.flp", "a song");
         await asked();
-        server.listBranches.mockRejectedValueOnce(networkError("offline"));
+        const failure = new ApiError("server", "The server failed.", { retryable: true });
+        // Again when the other song is saved.
+        server.listBranches.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
         await auto.answer(first, null);
-        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/reach/));
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/failed/));
         const other = save("Projects/b/Idea.flp", "another song");
         await vi.waitFor(() => expect(auto.list().find((one) => one.file === other)?.state).toBe("unsure"));
         const made = [...server.projects.values()].at(-1)!;

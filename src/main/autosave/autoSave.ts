@@ -69,6 +69,8 @@ type Linked = { newProject: Project | null };
  */
 export const isCheckedAtStart = (copy: WorkingCopy | null): boolean => copy !== null && copy.sha256 !== null;
 
+const concernsEveryFile = (error: unknown) => error instanceof ApiError && (error.kind === "network" || error.kind === "signed_out");
+
 export class AutoSave {
     /** The saves not made yet, in their order, by file. */
     private readonly items = new Map<string, Item>();
@@ -94,6 +96,8 @@ export class AutoSave {
         // The answer to its question will save it as it is then.
         if (item?.state === "unsure" && !this.isKnown(item)) return;
         this.put(file, { state: "waiting", candidates: [], savedAt, isDue: true });
+        // Those that failed go first: the network may be back, and this file may follow one of them.
+        for (const other of this.items.values()) if (other.state === "waiting" && other.problem !== null) this.put(other.file, { isDue: true });
         this.start();
     }
 
@@ -176,7 +180,16 @@ export class AutoSave {
                 else if (linked) await this.save(item.file, linked);
             } catch (error) {
                 await this.afterFailure(item.file, error);
+                if (concernsEveryFile(error)) await this.waitTogether(error);
             }
+        }
+    }
+
+    /** The files after one that couldn't reach the server: going on without it would put them out of order. */
+    private async waitTogether(error: unknown): Promise<void> {
+        for (const { file } of this.due()) {
+            this.put(file, { isDue: false });
+            await this.afterFailure(file, error);
         }
     }
 
