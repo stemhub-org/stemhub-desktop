@@ -6,7 +6,8 @@ beforeEach(() => {
     if (typeof window === "undefined") return;
     let token: string | null = null;
     window.stemhub = {
-        session: {
+        onOpenPage: vi.fn(),
+    session: {
             token: () => token,
             save: vi.fn((next: string) => { token = next; }),
             clear: vi.fn(() => { token = null; }),

@@ -3,6 +3,7 @@
 import type { AutoSaved } from "../autosave";
 import { ApiError } from "../api/errors";
 import type { Core } from "../core";
+import type { PanelWindow } from "../panelWindow";
 import { isAppUrl } from "../routes";
 import type { Save, Sent } from "../saves";
 import { MAX_MESSAGE_LENGTH, SAVE_BOX_CHANNELS, type SavedVersion } from "../../shared/saveBox";
@@ -16,15 +17,6 @@ interface BoxEvent {
     senderFrame: { url: string } | null;
 }
 
-export interface BoxWindow {
-    /** To its page, if it is open. */
-    send(channel: string, version: SavedVersion): void;
-    /** Shows it from the first time, without taking the keyboard. */
-    resize(height: number): void;
-    /** Gives the keyboard back to the DAW. */
-    blur(): void;
-    close(): void;
-}
 
 export interface SaveBoxOptions {
     ipc: {
@@ -32,18 +24,21 @@ export interface SaveBoxOptions {
         on(channel: string, listener: (event: BoxEvent, ...args: unknown[]) => void): unknown;
     };
     appOrigin: string;
-    openWindow: (onClosed: () => void) => BoxWindow;
+    openWindow: (onClosed: () => void) => PanelWindow;
     core: Pick<Core, "nameOf" | "setMessage">;
 }
 
 export interface SaveBox {
     saved(saved: Pick<AutoSaved, "save" | "savedAt">): void;
     sent(sent: Sent): void;
+    /** Opens it on a version, with the keyboard: the user asked to write its message. */
+    ask(version: Pick<SavedVersion, "versionId" | "projectName" | "number" | "message">): void;
 }
 
 export function serveSaveBox({ ipc, appOrigin, openWindow, core }: SaveBoxOptions): SaveBox {
     let version: SavedVersion | null = null;
-    let window: BoxWindow | null = null;
+    let window: PanelWindow | null = null;
+    let asks = 0;
     /** The branch made for a save, until the user is told. */
     let untold: Save["own_branch"] = null;
 
@@ -61,6 +56,8 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core }: SaveBoxOption
             projectName: fileNameOf(save.project_file),
             number: null,
             ownBranch,
+            message: save.version.message,
+            asked: null,
         };
         show(shown);
         // It can take a moment, or never come offline: the box doesn't wait for it.
@@ -92,6 +89,10 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core }: SaveBoxOption
     });
 
     return {
+        ask(wanted) {
+            show({ ...wanted, ownBranch: null, asked: (asks += 1) });
+            window?.focus();
+        },
         saved({ save, savedAt }) {
             if (Date.now() - savedAt > RECENT_MS) return;
             showSave(save, null);

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedVersion } from "../../shared/saveBox";
 import { SaveBox } from "./SaveBox";
 
-const V16: SavedVersion = { versionId: "a", projectName: "Night Drive", number: 16, ownBranch: null };
+const V16: SavedVersion = { versionId: "a", projectName: "Night Drive", number: 16, ownBranch: null, message: null, asked: null };
 let show: (version: SavedVersion) => void;
 const addMessage = vi.fn<(id: string, message: string) => Promise<string | null>>();
 const close = vi.fn();
@@ -151,6 +151,33 @@ describe("the corner box's page", () => {
         expect(field().value).toBe(text);
         expect(screen.queryByRole("alert")?.textContent).toBe(error);
         expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("waits with the message to change, when the user asked for it", async () => {
+        await open({ ...V16, message: "808", asked: 1 });
+        expect(document.activeElement).toBe(field());
+        expect(field().value).toBe("808");
+        expect(screen.queryByTestId("time")).toBeNull();
+        write("");
+        await submit();
+        expect(addMessage).toHaveBeenCalledExactlyOnceWith("a", "");
+        expect(screen.getByRole("status").textContent).toBe("Message removed from v16");
+        // Asked again before the box is gone.
+        act(() => show({ ...V16, asked: 2 }));
+        await pass(3_000);
+        expect(close).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(field());
+    });
+
+    it("sends nothing when the message is left as it was, nor gives it to the next version", async () => {
+        await open({ ...V16, message: "808", asked: 1 });
+        act(() => show({ ...V16, versionId: "b", number: 17 }));
+        expect(field().value).toBe("");
+        act(() => show({ ...V16, versionId: "b", number: 17, message: "snare", asked: 1 }));
+        await submit();
+        await pass(200);
+        expect(addMessage).not.toHaveBeenCalled();
+        expect(close).toHaveBeenCalledExactlyOnceWith("b");
     });
 
     it("tells that the version went on a new branch", async () => {

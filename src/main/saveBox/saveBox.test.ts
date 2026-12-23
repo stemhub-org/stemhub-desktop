@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { serveSaveBox, type BoxWindow, type SaveBox, type SaveBoxOptions } from "./saveBox";
+import { serveSaveBox, type SaveBox, type SaveBoxOptions } from "./saveBox";
 import { networkError } from "../api/errors";
+import type { PanelWindow } from "../panelWindow";
 import type { Save, Sent } from "../saves";
 import { SAVE_BOX_CHANNELS } from "../../shared/saveBox";
 import type { VersionName } from "../versionNames";
@@ -9,12 +10,12 @@ import type { VersionName } from "../versionNames";
 const APP = "app://stemhub";
 const PAGE = `${APP}/save-box.html`;
 const saveOf = (version_id: string, own_branch: Save["own_branch"] = null) =>
-    ({ version: { version_id }, branch_id: own_branch?.id ?? "main", project_file: "C:\\Music\\Night Drive.flp", own_branch }) as Save;
+    ({ version: { version_id, message: null }, branch_id: own_branch?.id ?? "main", project_file: "C:\\Music\\Night Drive.flp", own_branch }) as Save;
 const saved = (id: string, savedAt = Date.now()) => ({ save: saveOf(id), savedAt });
 
 let listeners: Map<string, (event: { senderFrame: { url: string } | null }, ...args: unknown[]) => unknown>;
 let core: { nameOf: ReturnType<typeof vi.fn<(save: Save) => Promise<VersionName>>>; setMessage: ReturnType<typeof vi.fn<(id: string, message: string | null) => Promise<void>>> };
-let opened: { window: { [K in keyof BoxWindow]: ReturnType<typeof vi.fn> } }[];
+let opened: { window: { [K in keyof PanelWindow]: ReturnType<typeof vi.fn> } }[];
 let box: SaveBox;
 const ask = (channel: string, ...args: unknown[]) => listeners.get(channel)!({ senderFrame: { url: PAGE } }, ...args);
 const shown = () => ask(SAVE_BOX_CHANNELS.read);
@@ -25,7 +26,7 @@ beforeEach(() => {
     core = { nameOf: vi.fn(async () => ({ projectName: "Night Drive", number: 16 })), setMessage: vi.fn(async () => undefined) };
     const register = (channel: string, listener: Parameters<typeof listeners.set>[1]) => listeners.set(channel, listener);
     const openWindow: SaveBoxOptions["openWindow"] = (onClosed) => {
-        const window = { send: vi.fn(), resize: vi.fn(), blur: vi.fn(), close: vi.fn(onClosed) };
+        const window = { send: vi.fn(), resize: vi.fn(), focus: vi.fn(), blur: vi.fn(), close: vi.fn(onClosed) };
         opened.push({ window });
         return window;
     };
@@ -37,7 +38,7 @@ describe("the corner box", () => {
     it("opens on a save, with the version's name as soon as it is known", async () => {
         core.nameOf.mockResolvedValue({ projectName: "Night Drive (final)", number: 16 });
         box.saved(saved("a"));
-        expect(shown()).toEqual({ versionId: "a", projectName: "Night Drive", number: null, ownBranch: null });
+        expect(shown()).toEqual({ versionId: "a", projectName: "Night Drive", number: null, ownBranch: null, message: null, asked: null });
         await vi.waitFor(() => expect(shown()).toMatchObject({ projectName: "Night Drive (final)", number: 16 }));
         expect(opened[0]!.window.send).toHaveBeenLastCalledWith(SAVE_BOX_CHANNELS.show, shown());
     });
@@ -56,6 +57,21 @@ describe("the corner box", () => {
         expect(shown()).toBeNull();
         box.saved(saved("c"));
         expect(opened).toHaveLength(2);
+    });
+
+    it("opens with the keyboard on a version whose message the user asked to write", async () => {
+        const asked = { versionId: "a", projectName: "Night Drive", number: 16, message: "808" };
+        box.ask(asked);
+        expect(shown()).toEqual({ ...asked, ownBranch: null, asked: 1 });
+        expect(opened[0]!.window.focus).toHaveBeenCalledOnce();
+        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide")).toBeNull();
+        box.saved(saved("b"));
+        expect(opened).toHaveLength(1);
+        expect(shown()).toMatchObject({ versionId: "b", asked: null });
+        box.ask(asked);
+        // Another time, for the box to know it.
+        expect(shown()).toMatchObject({ versionId: "a", asked: 2 });
+        expect(opened[0]!.window.focus).toHaveBeenCalledTimes(2);
     });
 
     it("stays away for a save made long ago", () => {

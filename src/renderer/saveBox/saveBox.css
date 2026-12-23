@@ -1,9 +1,3 @@
-/* Only the box shows: its window is transparent. */
-body {
-    background: transparent;
-    overflow: hidden;
-}
-
 @keyframes save-box-time {
     from {
         transform: scaleX(1);

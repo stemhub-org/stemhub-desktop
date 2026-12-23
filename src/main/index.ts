@@ -1,12 +1,16 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, net, powerMonitor, protocol, safeStorage, shell } from "electron";
+import { app, BrowserWindow, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type Tray } from "electron";
 import { trustSystemCertificates } from "./certificates";
 import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
+import { OPEN_PAGE_CHANNEL } from "../shared/bridge";
+import type { MenuTarget } from "../shared/menu";
+import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
+import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
 import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, isAppUrl, rendererFile } from "./routes";
-import { openBoxWindow, serveSaveBox, type SaveBox } from "./saveBox";
+import { BOX_WIDTH, boxBounds, serveSaveBox, type SaveBox } from "./saveBox";
 import { Session } from "./session";
 import { serveSession } from "./sessionIpc";
 
@@ -14,6 +18,7 @@ import { serveSession } from "./sessionIpc";
 // Never read once installed: that page is given the session.
 const DEV_RENDERER_URL = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
 const RENDERER_DIR = join(__dirname, "../renderer");
+const PICTURES_DIR = join(__dirname, "../../resources");
 const PAGES_ORIGIN = DEV_RENDERER_URL ? new URL(DEV_RENDERER_URL).origin : APP_ORIGIN;
 
 // Whatever name the app is installed under: on macOS, "StemHub" would be the plugin's own folder,
@@ -25,10 +30,14 @@ protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
-/** The app's window, when it is open. The corner box has its own. */
-let mainWindow: BrowserWindow | null = null;
+const LOGIN = openAtLogin(app, process.platform, process.argv);
 
-function createWindow(): void {
+/** The app's window, when it is open. The corner box and the menu have their own. */
+let mainWindow: BrowserWindow | null = null;
+/** Kept here: it would go away once nothing holds it. */
+let icon: Tray | null = null;
+
+function createWindow(path = "/dashboard"): void {
     const window = new BrowserWindow({
         width: 1280,
         height: 820,
@@ -68,7 +77,12 @@ function createWindow(): void {
         openInBrowser(url);
     });
 
-    void window.loadURL(`${PAGES_ORIGIN}/dashboard`);
+    loadPage(window, path);
+}
+
+function loadPage(window: BrowserWindow, path: string): void {
+    // Also refused when another page is asked for before this one is there.
+    window.loadURL(PAGES_ORIGIN + path).catch((error: unknown) => console.error("Couldn't open a page:", error));
 }
 
 /** The session kept by the app core, open to the app's own pages. */
@@ -90,9 +104,52 @@ function openSession(): Session {
     return session;
 }
 
+const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
+
+/** undefined: the page it is on. */
+function pathOf(target: MenuTarget): string | undefined {
+    if (target.page === "project") return `/projects?id=${target.projectId}`;
+    return target.page === "settings" ? "/dashboard/settings" : undefined;
+}
+
+/** In the corner of the screen the user is on. */
+const openBoxWindow = (onClosed: () => void) =>
+    openPanelWindow({
+        url: `${PAGES_ORIGIN}/save-box.html`,
+        preload: preloadOf("saveBox"),
+        width: BOX_WIDTH,
+        place: boxBounds,
+        near: screen.getCursorScreenPoint(),
+        hasShadow: false,
+        isMenu: false,
+        onClosed,
+    });
+
+/** Next to its icon. */
+function openMenuWindow(icon: Tray, onClosed: () => void) {
+    const bounds = icon.getBounds();
+    // Windows can hide the icon with others, without telling where.
+    const place = bounds.width > 0 ? bounds : { ...screen.getCursorScreenPoint(), width: 0, height: 0 };
+    return openPanelWindow({
+        url: `${PAGES_ORIGIN}/menu.html`,
+        preload: preloadOf("menu"),
+        width: MENU_WIDTH,
+        place: (workArea, height) => menuBounds(place, workArea, height),
+        near: { x: place.x, y: place.y },
+        hasShadow: true,
+        isMenu: true,
+        onClosed,
+    });
+}
+
 /** Saves left by the last run start going out at once. */
 function startCore(session: Session): void {
     let box: SaveBox | null = null;
+    let menu: Menu | null = null;
+    let lastSave: LastSaveKeeper | null = null;
+    // Even if the rest fails to start: with no window open, it is the only way to the app.
+    const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
+    icon = shown;
     const opening = openCore({
         session,
         apiUrl: API_URL,
@@ -101,13 +158,45 @@ function startCore(session: Session): void {
         documents: app.getPath("documents"),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
-        onAutoSaved: (saved) => box?.saved(saved),
-        onSent: (sent) => box?.sent(sent),
+        onChange: () => menu?.refresh(),
+        onAutoSaved: (saved) => {
+            lastSave?.saved(saved);
+            box?.saved(saved);
+        },
+        onSent: (sent) => {
+            lastSave?.sent(sent);
+            box?.sent(sent);
+        },
     });
     opening
         .then((core) => {
             powerMonitor.on("resume", core.wake);
-            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: (onClosed) => openBoxWindow(`${PAGES_ORIGIN}/save-box.html`, onClosed) });
+            const last = keepLastSave(core.nameOf, () => menu?.refresh());
+            lastSave = last;
+            const setMessage: Core["setMessage"] = async (versionId, message) => {
+                await core.setMessage(versionId, message);
+                last.described(versionId, message);
+            };
+            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core: { nameOf: core.nameOf, setMessage }, openWindow: openBoxWindow });
+            menu = serveMenu({
+                ipc: ipcMain,
+                appOrigin: PAGES_ORIGIN,
+                core,
+                lastSave: last,
+                login: LOGIN,
+                isSignedIn: () => session.token !== null,
+                openWindow: (onClosed) => openMenuWindow(shown, onClosed),
+                openApp: (target) => showWindow(pathOf(target)),
+                writeMessage: () => {
+                    const version = last.get();
+                    if (version) box?.ask(version);
+                },
+                quit: () => app.quit(),
+            });
+            session.onChange(() => {
+                last.clear();
+                menu?.forget();
+            });
         })
         .catch((error: unknown) => console.error("Couldn't open the saves:", error));
     closeBeforeQuitting(opening);
@@ -131,8 +220,11 @@ function closeBeforeQuitting(opening: Promise<Core>): void {
 }
 
 /** Opening the app again shows the window it already has. */
-function showWindow(): void {
-    if (!mainWindow) return createWindow();
+function showWindow(path?: string): void {
+    if (!mainWindow) return createWindow(path);
+    // Without loading the app again: what the user was doing there would be lost.
+    if (path && !mainWindow.webContents.isLoadingMainFrame()) mainWindow.webContents.send(OPEN_PAGE_CHANNEL, path);
+    else if (path) loadPage(mainWindow, path);
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
@@ -148,20 +240,21 @@ function start(): void {
         headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
         return new Response(response.body, { status: response.status, headers });
     });
-    startCore(openSession());
-    createWindow();
+    const session = openSession();
+    startCore(session);
+    // With the computer, only the icon shows, unless the user has to sign in.
+    if (!LOGIN.isOpenedByIt() || session.token === null) createWindow();
 
     // macOS: clicking the Dock icon with no window open opens one
     app.on("activate", () => {
         if (!mainWindow) createWindow();
     });
-    app.on("second-instance", showWindow);
+    app.on("second-instance", () => showWindow());
 }
 
 // One app at a time: two would each have their own idea of the session.
 if (app.requestSingleInstanceLock()) void app.whenReady().then(start);
 else app.quit();
 
-app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
-});
+// Auto-save goes on without a window: only "Quit" ends the app. Electron quits if nobody listens.
+app.on("window-all-closed", () => undefined);

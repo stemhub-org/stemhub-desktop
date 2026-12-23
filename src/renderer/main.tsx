@@ -5,6 +5,7 @@ import { routes } from "./routes";
 import "./styles.css";
 
 const router = createBrowserRouter(routes);
+window.stemhub.onOpenPage((path) => void router.navigate(path));
 
 createRoot(document.getElementById("root")!).render(
     <StrictMode>

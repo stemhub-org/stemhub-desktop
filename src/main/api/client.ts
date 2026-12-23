@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { answerError, ApiError, foreignAnswerError, networkError, parseJson, signedOutError } from "./errors";
 import { fileForm } from "./fileBody";
-import { branchSchema, missingFilesSchema, projectSchema, userSchema, versionSchema, type Branch, type NewVersion, type Project, type User, type Version } from "./schemas";
+import { activitySchema, branchSchema, missingFilesSchema, projectSchema, userSchema, versionSchema, type Activity, type Branch, type NewVersion, type Project, type User, type Version } from "./schemas";
 
 const APP_VERSION_HEADER = "X-StemHub-App-Version";
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -41,6 +41,8 @@ export interface ApiClient {
     createBranch(projectId: string, name: string, startVersionId: string | null): Promise<Branch>;
     /** Newest first. `before` is the last version of the previous page. */
     listVersions(branchId: string, page: { limit: number; before?: string }): Promise<Version[]>;
+    /** What happened in a project, newest first. */
+    listActivity(projectId: string, limit: number): Promise<Activity[]>;
     getVersion(versionId: string): Promise<Version>;
     createVersion(branchId: string, version: NewVersion): Promise<Version>;
     updateMessage(versionId: string, message: string | null): Promise<Version>;
@@ -143,6 +145,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
             const query = new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) });
             return read(z.array(versionSchema), `/branches/${branchId}/versions/?${query}`);
         },
+        listActivity: async (projectId, limit) => (await read(z.object({ items: z.array(activitySchema) }), `/projects/${projectId}/activity?limit=${limit}`)).items,
         getVersion: (versionId) => read(versionSchema, `/versions/${versionId}`),
         createVersion: (branchId, version) => read(versionSchema, `/branches/${branchId}/versions/from-manifest`, { method: "POST", json: version }),
         updateMessage: (versionId, message) => read(versionSchema, `/versions/${versionId}`, { method: "PATCH", json: { message } }),

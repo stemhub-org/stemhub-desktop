@@ -18,6 +18,10 @@ export interface SavedVersion {
     number: number | null;
     /** The branch made for it, when someone else had saved on its own since. */
     ownBranch: string | null;
+    /** The message it has already. */
+    message: string | null;
+    /** Which time the user asked to write one: the box takes the keyboard, and waits. null: they didn't. */
+    asked: number | null;
 }
 
 export interface SaveBoxBridge {

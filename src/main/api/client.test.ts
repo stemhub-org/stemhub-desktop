@@ -199,6 +199,22 @@ describe("history", () => {
     });
 });
 
+describe("activity", () => {
+    it("is read newest first, whatever types the server adds", async () => {
+        const branch = { id: BRANCH, name: "main", is_deleted: false };
+        const item = { id: "version_saved:1", type: "version_saved", occurred_at: "2026-12-23T10:00:00Z", actor: { id: BRANCH, username: "maya" }, branch, version: null, pull_request: null };
+        const urls: (string | undefined)[] = [];
+        const url = await serve((request, response) => {
+            urls.push(request.url);
+            json(response, 200, { items: [item, { ...item, id: "comment:1", type: "comment", actor: null }], next_cursor: "more" });
+        });
+        const items = await clientFor(url).listActivity(BRANCH, 10);
+        expect(urls).toEqual([`/projects/${BRANCH}/activity?limit=10`]);
+        expect(items.map(({ type }) => type)).toEqual(["version_saved", "comment"]);
+        expect(items[0]).toEqual(item);
+    });
+});
+
 describe("files", () => {
     const content = Buffer.from("RIFF kick");
     const sha256 = createHash("sha256").update(content).digest("hex");

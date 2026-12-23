@@ -31,12 +31,26 @@ export const versionSchema = z.object({
     created_at: z.string(),
 });
 
+const activityBranchSchema = z.object({ id, name: z.string(), is_deleted: z.boolean() });
+
+export const activitySchema = z.object({
+    id: z.string(),
+    // The API can add some.
+    type: z.string(),
+    occurred_at: z.string(),
+    actor: z.object({ id, username: z.string() }).nullable(),
+    branch: activityBranchSchema.nullable(),
+    version: z.object({ id, message: z.string().nullable(), source_daw: z.string().nullable(), source_project_filename: z.string().nullable() }).nullable(),
+    pull_request: z.object({ id, title: z.string(), status: z.string(), source_branch: activityBranchSchema, target_branch: activityBranchSchema }).nullable(),
+});
+
 export const missingFilesSchema = z.object({ missing: z.array(z.string().regex(/^[0-9a-f]{64}$/)) });
 
 export type User = z.infer<typeof userSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type Branch = z.infer<typeof branchSchema>;
 export type Version = z.infer<typeof versionSchema>;
+export type Activity = z.infer<typeof activitySchema>;
 
 export interface NewVersion {
     /** Chosen by the app: sending the same save again never makes a second version. */

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
 import { MAX_MESSAGE_LENGTH } from "../../shared/saveBox";
-import { useReportedHeight, useSavedVersion } from "./hooks";
+import { useReportedHeight } from "../useReportedHeight";
+import { useSavedVersion } from "./useSavedVersion";
 
 const ADDED_MS = 2_000;
 const FADE_MS = 200;
@@ -17,15 +18,19 @@ export function SaveBox() {
     const latest = useSavedVersion();
     const [version, setVersion] = useState(latest);
     const versionId = version?.versionId;
+    const asked = version?.asked ?? null;
     const [step, setStep] = useState<"waiting" | "sending" | "added">("waiting");
     const [isLeaving, setIsLeaving] = useState(false);
     const [draft, setDraft] = useState("");
     const [isFocused, setIsFocused] = useState(false);
+    const [isRemoved, setIsRemoved] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const box = useReportedHeight(version !== null);
+    const box = useReportedHeight(version !== null, (height) => window.saveBox.resize(height));
     const field = useRef<HTMLInputElement>(null);
+    /** What the app wrote in the field, not the user. */
+    const filled = useRef("");
     // Counted again from the start when there is something new to read.
-    const news = version && `${versionId} ${version.ownBranch}`;
+    const news = version && `${versionId} ${version.ownBranch} ${version.asked}`;
 
     // Not while a message is being added: the user has to know how it went for that version.
     useEffect(() => {
@@ -36,7 +41,17 @@ export function SaveBox() {
     useEffect(() => {
         setStep("waiting");
         setIsLeaving(false);
+        // The message the version has already, to be changed. It isn't for the next one.
+        const untouched = filled.current;
+        const message = asked === null ? "" : (version?.message ?? "");
+        filled.current = message;
+        setDraft((now) => (now === "" || now === untouched ? message : now));
     }, [news]);
+
+    // Once the field is there: it isn't while a message was just added.
+    useEffect(() => {
+        if (asked !== null && step === "waiting") field.current?.focus();
+    }, [asked, versionId, step]);
 
     useEffect(() => {
         if (step !== "added") return;
@@ -56,7 +71,7 @@ export function SaveBox() {
         event.preventDefault();
         const message = draft.trim();
         if (step !== "waiting") return;
-        if (!message) return setIsLeaving(true);
+        if (message === (version.message ?? "")) return setIsLeaving(true);
         setStep("sending");
         setError(null);
         const problem = await window.saveBox.addMessage(version.versionId, message);
@@ -64,6 +79,7 @@ export function SaveBox() {
             setError(`${numbered("Not added", "to", version.number)}. ${problem}`);
             return setStep("waiting");
         }
+        setIsRemoved(message === "");
         setDraft("");
         setIsFocused(false);
         setStep("added");
@@ -113,7 +129,7 @@ export function SaveBox() {
                         <span className="flex size-8 shrink-0 items-center justify-center bg-lime text-ink">
                             <Check size={18} strokeWidth={2.5} aria-hidden="true" />
                         </span>
-                        <p className="text-[13px] leading-normal font-bold">{numbered("Message added", "to", version.number)}</p>
+                        <p className="text-[13px] leading-normal font-bold">{isRemoved ? numbered("Message removed", "from", version.number) : numbered("Message added", "to", version.number)}</p>
                     </div>
                 ) : (
                     <div className="flex items-center gap-2">

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
-import { SESSION_CHANNELS, type StemhubBridge } from "../shared/bridge";
+import { OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type StemhubBridge } from "../shared/bridge";
 
 const electron = vi.hoisted(() => ({
     contextBridge: { exposeInMainWorld: vi.fn() },
@@ -9,6 +9,7 @@ const electron = vi.hoisted(() => ({
 vi.mock("electron", () => electron);
 
 let session: StemhubBridge["session"];
+let onOpenPage: StemhubBridge["onOpenPage"];
 beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
@@ -16,7 +17,7 @@ beforeEach(async () => {
     await import("./index");
     const [name, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls[0] as [string, StemhubBridge];
     expect(name).toBe("stemhub");
-    session = bridge.session;
+    ({ session, onOpenPage } = bridge);
 });
 
 it("knows the session before the page runs", () => {
@@ -38,4 +39,13 @@ it("follows the changes made elsewhere in the app", () => {
     expect(channel).toBe(SESSION_CHANNELS.changed);
     listener({}, null);
     expect(session.token()).toBeNull();
+});
+
+it("tells the page where the menu leads", () => {
+    const listener = vi.fn();
+    onOpenPage(listener);
+    const [channel, forward] = electron.ipcRenderer.on.mock.calls.at(-1) as [string, (event: unknown, path: string) => void];
+    expect(channel).toBe(OPEN_PAGE_CHANNEL);
+    forward({}, "/dashboard/settings");
+    expect(listener).toHaveBeenCalledExactlyOnceWith("/dashboard/settings");
 });

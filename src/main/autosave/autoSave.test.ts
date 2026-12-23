@@ -348,6 +348,91 @@ describe("a file it isn't sure about", () => {
     });
 });
 
+describe("a pause", () => {
+    it("makes no version, then one of each file as it is at the end", async () => {
+        const file = await known("Projects/Song.flp");
+        onSaved.mockReset();
+        auto.pause(Date.now() + 60_000);
+        expect(auto.pausedUntil).toBeGreaterThan(Date.now());
+        save("Projects/Song.flp", "second");
+        save("Projects/Song.flp", "third");
+        save("Projects/New.flp", "new");
+        auto.wake();
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(onSaved).not.toHaveBeenCalled();
+        expect(auto.list().map((item) => item.file)).toEqual([file, join(root, "Projects/New.flp")]);
+        auto.pause(null);
+        expect(auto.pausedUntil).toBeNull();
+        await settled();
+        expect(onSaved).toHaveBeenCalledTimes(2);
+        expect(server.messagesOf(MAIN)).toHaveLength(2);
+    });
+
+    it("ends by itself, and can be made longer", async () => {
+        const onChange = vi.fn();
+        await close();
+        await open({ onChange });
+        await known("Projects/Song.flp");
+        onSaved.mockReset();
+        auto.pause(Date.now() + 20);
+        auto.pause(Date.now() + 150);
+        save("Projects/Song.flp", "second");
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        expect(onSaved).not.toHaveBeenCalled();
+        onChange.mockClear();
+        await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+        expect(auto.pausedUntil).toBeNull();
+        expect(onChange).toHaveBeenCalled();
+    });
+
+    it("holds back a file whose project was being looked for when it started", async () => {
+        const asked = Promise.withResolvers<void>();
+        server.listProjects.mockImplementationOnce(async () => {
+            await asked.promise;
+            return [...server.projects.values()];
+        });
+        const file = save("Projects/New.flp", "one");
+        await vi.waitFor(() => expect(server.listProjects).toHaveBeenCalled());
+        auto.pause(Date.now() + 60_000);
+        asked.resolve();
+        await vi.waitFor(() => expect(copies.find(file)).not.toBeNull());
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(onSaved).not.toHaveBeenCalled();
+        auto.pause(null);
+        await settled();
+        expect(onSaved).toHaveBeenCalledOnce();
+    });
+
+    it("ends on time after the computer slept", async () => {
+        await known("Projects/Song.flp");
+        onSaved.mockReset();
+        const now = vi.spyOn(Date, "now");
+        const start = performance.timeOrigin + performance.now();
+        auto.pause(Date.now() + 60_000);
+        save("Projects/Song.flp", "second");
+        // It slept 59.9 s of these: the timers don't know.
+        now.mockImplementation(() => performance.timeOrigin + performance.now() + 59_900);
+        auto.wake();
+        expect(onSaved).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce(), 2_000);
+        expect(performance.timeOrigin + performance.now() - start).toBeGreaterThan(50);
+        now.mockRestore();
+    });
+
+    it("loses nothing if the app is closed meanwhile", async () => {
+        const file = await known("Projects/Song.flp");
+        auto.pause(Date.now() + 60_000);
+        save("Projects/Song.flp", "second");
+        await close();
+        await open();
+        // As the watcher does at each start, for a file it knows.
+        expect(isCheckedAtStart(copies.find(file))).toBe(true);
+        auto.saved(file, statSync(file).mtimeMs);
+        await settled();
+        expect(server.messagesOf(MAIN)).toHaveLength(2);
+    });
+});
+
 describe("the files checked at each start", () => {
     it.each([
         ["one with a save to compare it with", { version_id: "v", sha256: "s" }, true],

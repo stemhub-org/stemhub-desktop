@@ -77,6 +77,9 @@ export class AutoSave {
     private readonly startedAt = Date.now();
     private matching: Promise<void> | null = null;
     private isClosed = false;
+    /** In milliseconds, or null. */
+    private pauseEnd: number | null = null;
+    private pauseTimer: NodeJS.Timeout | undefined;
     private timer: NodeJS.Timeout | undefined;
 
     constructor(private readonly options: AutoSaveOptions) {}
@@ -104,8 +107,27 @@ export class AutoSave {
         this.start();
     }
 
+    /** Until when no version is made, in milliseconds, or null. */
+    get pausedUntil(): number | null {
+        return this.pauseEnd !== null && Date.now() < this.pauseEnd ? this.pauseEnd : null;
+    }
+
+    /** Makes no version until then. The files saved meanwhile get one at the end, as they are by then. null: ends the pause. */
+    pause(until: number | null): void {
+        this.pauseEnd = until;
+        this.timePause();
+        this.start();
+    }
+
+    private timePause(): void {
+        clearTimeout(this.pauseTimer);
+        if (this.pauseEnd !== null) this.pauseTimer = setTimeout(() => this.pause(null), Math.max(0, this.pauseEnd - Date.now())).unref();
+    }
+
     /** Tries everything again now: another user signed in, or the computer woke up. */
     wake(): void {
+        // The timer doesn't count the time the computer sleeps.
+        this.timePause();
         for (const item of this.items.values()) {
             if (item.state === "waiting" || this.isKnown(item)) this.put(item.file, { state: "waiting", candidates: [], isDue: true });
         }
@@ -116,12 +138,14 @@ export class AutoSave {
     async close(): Promise<void> {
         this.isClosed = true;
         clearTimeout(this.timer);
+        clearTimeout(this.pauseTimer);
         await Promise.race([Promise.all([this.matching, ...this.saving]), sleep(QUIT_WAIT_MS, undefined, { ref: false })]);
         await this.mark();
     }
 
     private start(): void {
         if (this.isClosed) return;
+        if (this.pausedUntil !== null) return this.notify();
         // The known ones don't wait for the server to tell about the others.
         for (const item of this.due()) if (this.isKnown(item)) void this.save(item.file);
         this.matching ??= this.matchAll().finally(() => {
@@ -142,12 +166,14 @@ export class AutoSave {
 
     /** One at a time, in the order of the saves: "Song_2" needs to know what became of "Song". */
     private async matchAll(): Promise<void> {
-        for (let item = this.due()[0]; item && !this.isClosed; item = this.due()[0]) {
+        for (let item = this.due()[0]; item && !this.isClosed && this.pausedUntil === null; item = this.due()[0]) {
             await Promise.all(this.saving);
             this.put(item.file, { isDue: false });
             try {
                 const linked = this.isKnown(item) ? { newProject: null } : await this.link(item);
-                if (linked) await this.save(item.file, linked);
+                // Paused while it was looked for: it waits like the others.
+                if (linked && this.pausedUntil !== null) this.put(item.file, { isDue: true });
+                else if (linked) await this.save(item.file, linked);
             } catch (error) {
                 await this.afterFailure(item.file, error);
             }

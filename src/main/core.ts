@@ -13,6 +13,7 @@ import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest
 import { SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
 import type { Session } from "./session";
 import { openSignedInUsers, type SignedInUser, type SignedInUsers } from "./signedInUser";
+import { teamActivity, type TeamActivity } from "./teamActivity";
 import { versionNames, type VersionName } from "./versionNames";
 import { ProjectWatcher } from "./watch";
 import { WorkingCopies } from "./workingCopies";
@@ -46,6 +47,8 @@ export interface Core {
     workingCopies: WorkingCopies;
     /** Tries everything that waits again, as when the computer wakes up. */
     wake(): void;
+    /** What the others did lately in the user's projects, newest first. */
+    activity(): Promise<TeamActivity[]>;
     /** What to call a version just saved. */
     nameOf(save: Save): Promise<VersionName>;
     /** Changes a version's message, sent or not. */
@@ -102,11 +105,13 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         autoSave,
         workingCopies,
         wake,
+        activity: () => teamActivity(users.signedIn),
         nameOf: (save) => names.nameOf(save, queue.list().map((queued) => queued.save)),
         async setMessage(versionId, message) {
-            if (await queue.describe(versionId, message)) return;
+            const text = message?.trim() || null;
+            if (await queue.describe(versionId, text)) return;
             const { api: own } = await users.signedIn();
-            await own.updateMessage(versionId, message);
+            await own.updateMessage(versionId, text);
         },
         async close() {
             plugin.stop();

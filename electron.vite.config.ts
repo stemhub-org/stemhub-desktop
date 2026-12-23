@@ -9,6 +9,12 @@ import { rendererAliases, mainDefine, rendererDedupe, rendererDefine } from "./r
 // (Node would otherwise listen on ::1 only, on Windows).
 setDefaultResultOrder("ipv4first");
 
+/**
+ * The pages ask for "/assets/…", not "./assets/…": opened at "/dashboard/settings", they find them too.
+ * electron-vite sets "./", for pages opened as files, whatever `base` says here.
+ */
+const filesFromTheRoot = { name: "files-from-the-root", config: () => ({ base: "/" }) };
+
 export default defineConfig({
     main: {
         define: mainDefine(process.env),
@@ -18,19 +24,19 @@ export default defineConfig({
         build: {
             outDir: "out/preload",
             // One per window, each on its own: a sandboxed preload can't load another file.
-            rollupOptions: { input: { index: resolve(__dirname, "src/preload/index.ts"), saveBox: resolve(__dirname, "src/preload/saveBox.ts") } },
+            rollupOptions: { input: { index: resolve(__dirname, "src/preload/index.ts"), saveBox: resolve(__dirname, "src/preload/saveBox.ts"), menu: resolve(__dirname, "src/preload/menu.ts") } },
         },
     },
     renderer: {
         root: resolve(__dirname, "src/renderer"),
-        plugins: [react(), tailwindcss()],
+        plugins: [react(), tailwindcss(), filesFromTheRoot],
         resolve: { alias: rendererAliases, dedupe: rendererDedupe },
         define: rendererDefine(process.env),
         // the backend allows this origin (CORS, stemhub/backend/src/stemhub/main.py); the pages live in stemhub/frontend
         server: { port: 5173, strictPort: true, fs: { allow: [__dirname] } },
         build: {
             outDir: resolve(__dirname, "out/renderer"),
-            rollupOptions: { input: [resolve(__dirname, "src/renderer/index.html"), resolve(__dirname, "src/renderer/save-box.html")] },
+            rollupOptions: { input: ["index", "save-box", "menu"].map((page) => resolve(__dirname, `src/renderer/${page}.html`)) },
         },
     },
 });

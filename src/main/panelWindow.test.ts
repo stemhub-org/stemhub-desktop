@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { openBoxWindow } from "./boxWindow";
+import { openPanelWindow, type PanelOptions } from "./panelWindow";
 
 const electron = vi.hoisted(() => {
     const screens = [
@@ -13,6 +13,7 @@ const electron = vi.hoisted(() => {
         on = vi.fn();
         destroy = vi.fn();
         blur = vi.fn();
+        focus = vi.fn();
         setAlwaysOnTop = vi.fn();
         setVisibleOnAllWorkspaces = vi.fn();
         setBounds = vi.fn();
@@ -24,7 +25,7 @@ const electron = vi.hoisted(() => {
             windows.push(this);
         }
     }
-    const screen = { getCursorScreenPoint: vi.fn(), getDisplayNearestPoint: vi.fn(() => screens[1]), getAllDisplays: vi.fn(() => screens), getPrimaryDisplay: () => screens[0] };
+    const screen = { getDisplayNearestPoint: vi.fn(() => screens[1]), getAllDisplays: vi.fn(() => screens), getPrimaryDisplay: () => screens[0] };
     return { BrowserWindow, screen, windows, screens };
 });
 vi.mock("electron", () => electron);
@@ -36,26 +37,40 @@ beforeEach(() => {
 });
 afterEach(() => on(platform));
 
-it("shows once it knows its height, in the corner of the screen in use, without taking the keyboard", () => {
-    const box = openBoxWindow("app://stemhub/save-box.html", vi.fn());
+const open = (more: Partial<PanelOptions> = {}) =>
+    openPanelWindow({
+        url: "app://stemhub/panel.html",
+        preload: "/preload/panel.js",
+        width: 365,
+        place: ({ x, y }, height) => ({ x: x + 10, y, width: 365, height }),
+        near: { x: -5, y: 0 },
+        hasShadow: false,
+        isMenu: false,
+        onClosed: vi.fn(),
+        ...more,
+    });
+
+it("shows once it knows its height, on the screen in use, without taking the keyboard", () => {
+    const box = open();
     const [window] = electron.windows;
     expect(window.options).toMatchObject({ show: false, skipTaskbar: true });
     expect(window.showInactive).not.toHaveBeenCalled();
     box.resize(126);
-    expect(window.setBounds).toHaveBeenLastCalledWith({ x: -384, y: 695, width: 365, height: 126 });
+    expect(window.setBounds).toHaveBeenLastCalledWith({ x: -1910, y: -200, width: 365, height: 126 });
     box.resize(100);
     expect(window.showInactive).toHaveBeenCalledOnce();
+    expect(window.focus).not.toHaveBeenCalled();
     // That screen was unplugged.
     electron.screen.getAllDisplays.mockReturnValueOnce([electron.screens[0]!]);
     box.resize(100);
-    expect(window.setBounds).toHaveBeenLastCalledWith({ x: 1056, y: 706, width: 365, height: 100 });
+    expect(window.setBounds).toHaveBeenLastCalledWith({ x: 10, y: 25, width: 365, height: 100 });
 });
 
 it("goes over a DAW in full screen, as each system allows", () => {
     on("darwin");
-    openBoxWindow("app://stemhub/save-box.html", vi.fn());
+    open();
     on("win32");
-    openBoxWindow("app://stemhub/save-box.html", vi.fn());
+    open();
     const [mac, windows] = electron.windows;
     expect(mac.options.type).toBe("panel");
     expect(mac.setVisibleOnAllWorkspaces).toHaveBeenCalledOnce();
@@ -67,7 +82,7 @@ it("goes over a DAW in full screen, as each system allows", () => {
 it("closes when its page is gone, and leads nowhere else", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const onClosed = vi.fn();
-    const box = openBoxWindow("app://stemhub/save-box.html", onClosed);
+    const box = open({ onClosed });
     const [window] = electron.windows;
     const listenerOf = (event: string) => window.webContents.on.mock.calls.find(([name]: [string]) => name === event)[1];
     listenerOf("render-process-gone")();
@@ -84,4 +99,25 @@ it("closes when its page is gone, and leads nowhere else", async () => {
     box.send("show", { versionId: "a", projectName: "Song", number: 1, ownBranch: null });
     expect(window.webContents.send).toHaveBeenCalledWith("show", expect.objectContaining({ versionId: "a" }));
     logged.mockRestore();
+});
+
+it("takes the keyboard when asked, at once or as soon as it shows", () => {
+    const panel = open();
+    const [window] = electron.windows;
+    panel.focus();
+    expect(window.focus).not.toHaveBeenCalled();
+    panel.resize(100);
+    expect(window.focus).toHaveBeenCalledOnce();
+    panel.focus();
+    expect(window.focus).toHaveBeenCalledTimes(2);
+});
+
+it("closes once the user goes elsewhere, only if it is a menu", () => {
+    open();
+    open({ isMenu: true });
+    const [box, menu] = electron.windows;
+    const blurOf = (window: any) => window.on.mock.calls.find(([name]: [string]) => name === "blur")?.[1];
+    expect(blurOf(box)).toBeUndefined();
+    blurOf(menu)();
+    expect(menu.destroy).toHaveBeenCalledOnce();
 });
