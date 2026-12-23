@@ -6,6 +6,8 @@ import { BrowserSignIn, serveBrowserSignIn } from "./browserSignIn";
 import { trustSystemCertificates } from "./certificates";
 import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
+import { leaveDiskImage } from "./diskImage";
+import { APP_ID } from "../shared/appId";
 import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
@@ -31,6 +33,9 @@ const PAGES_ORIGIN = DEV_RENDERER_URL ? new URL(DEV_RENDERER_URL).origin : APP_O
 // Whatever name the app is installed under: on macOS, "StemHub" would be the plugin's own folder,
 // which has a working-copies.json too.
 if (!app.commandLine.hasSwitch("user-data-dir")) app.setPath("userData", join(app.getPath("appData"), "stemhub-desktop"));
+
+// Windows: as the shortcut the installer made, or the taskbar would show two apps.
+if (app.isPackaged) app.setAppUserModelId(APP_ID);
 
 // Before the app is ready: app:// behaves like https (storage, fetch, CORS).
 protocol.registerSchemesAsPrivileged([
@@ -331,7 +336,18 @@ function showWindow(path?: string): void {
     mainWindow.focus();
 }
 
+const askToMove = () =>
+    dialog.showMessageBoxSync({
+        type: "question",
+        message: "Move StemHub to your Applications folder?",
+        detail: "From here, it can't open links, start with your computer or update itself.",
+        buttons: ["Move to Applications", "Not now"],
+        defaultId: 0,
+        cancelId: 1,
+    }) === 0;
+
 function start(): void {
+    if (leaveDiskImage({ app, platform: process.platform, executable: process.execPath, ask: askToMove })) return;
     trustSystemCertificates();
     protocol.handle(APP_SCHEME, async (request) => {
         const file = rendererFile(request.url, RENDERER_DIR);

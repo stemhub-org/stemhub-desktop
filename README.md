@@ -22,6 +22,7 @@ The app opens on Local mode, or on the login page when you are signed out.
 | `npm run dev` | The app, with the renderer reloading as you edit the web app's pages |
 | `npm run build` | Builds the app into `out/` |
 | `npm start` | Runs the built app |
+| `npm run package` | Builds the installer of this system into `dist/` ([Installers](#installers)) |
 | `npm test` | Tests (Vitest); `npm run test:coverage` also checks that 80% of the code is covered |
 | `npm run typecheck` | TypeScript, this repository and the web app's files it imports |
 
@@ -61,7 +62,7 @@ The main process (`src/main/`) does the work, with or without a window open. The
 - **`windowFrame.ts`** is the window's side of its own title bar, in `src/renderer/frame/`: the system only draws the window's buttons over it. The bar moves the window, says what auto-save does (its panel shows the last save and the watched folders, and pauses for an hour) and switches between the app's two modes: Local (`/local`, the projects on this computer, where the app opens) and Web (the website's pages, on their own paths). `frame.css` makes the website's pages, unchanged, fit under the bar.
 - **`session.ts`** keeps the access token, for the pages and the core alike. The web app's `lib/authToken.ts` is replaced by `src/renderer/authToken.ts`, so signing in or out on the web's pages does it for the whole app. "Remember me" writes the token to the user's app data, encrypted by the system (Keychain, DPAPI); it starts ticked in the app, as auto-save needs a session.
 - **`browserSignIn.ts`** signs in through the user's browser, with Google or not: it opens the website's `/auth/app` page, which gives a code back through a `stemhub://` link. The code only works with a secret the app keeps (PKCE), so a link nobody asked for does nothing.
-- **`links.ts`** reads the `stemhub://` links: `sign-in?code=…` and `projects/<id>`. Any other only shows the app. While developing, they reach the app on Windows only: macOS sends them to an installed app, whose `Info.plist` has the scheme. On macOS, sign in with an email instead.
+- **`links.ts`** reads the `stemhub://` links: `sign-in?code=…` and `projects/<id>`. Any other only shows the app. While developing, they reach the app on Windows only: macOS sends them to an installed app, whose `Info.plist` has the scheme. On macOS, sign in with an email instead, or try an installer.
 - **One app at a time**: opening it again shows the window it already has.
 - **`api/`** is the StemHub API as the core uses it: `client.ts` has one typed function per call, `schemas.ts` checks the answers, and `errors.ts` says what went wrong and whether trying again may help. It never retries by itself.
 - **`daws/`** holds one module per DAW (`daw.ts` is what the rest of the core knows of it). No other folder names a DAW.
@@ -85,6 +86,24 @@ The main process (`src/main/`) does the work, with or without a window open. The
 - **`core.ts`** puts these together, and `index.ts` plugs it into Electron.
 - **`restores/`** brings a version back in a new folder, hidden until it is complete; the user's files are never touched. Every file is checked, and those already on the computer aren't downloaded again. The DAW's module corrects the project's sample paths when the DAW would open other files. It also reads the versions saved by the plugin (`versionFiles.ts`).
 - **`files/`** is what both share. Paths a version keeps must work on macOS and Windows, so `safePaths.ts` renames what either refuses, and `manifest.ts` applies the backend's rules (`stemhub/backend/contracts/`). `drives.ts` asks about files that may be on a drive that is unplugged or doesn't answer.
+
+## Installers
+
+`npm run package` makes `StemHub-<version>.dmg` on macOS (Intel and Apple silicon) and `StemHub-Setup-<version>.exe` on Windows, as set in `electron-builder.config.ts`. Each system makes its own. It needs `STEMHUB_API_URL`, and refuses an address without https, except `http://localhost:…` to try an installer.
+
+The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A pull request that changes how they are made tries them too, without keeping them. In the repository's settings (Secrets and variables > Actions):
+
+| Name | | |
+|------|---|---|
+| `STEMHUB_API_URL` | variable, required | The production API |
+| `STEMHUB_SITE_URL` | variable | The website, `https://stemhub.fr` if not set |
+| `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD` | secrets | The "Developer ID Application" certificate: the `.p12` file in base64, and its password |
+| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | secrets | The Apple account that has Apple check the app (notarization) |
+
+- **macOS, without the certificate**: the app works, but macOS blocks it after a download. To open it: System Settings > Privacy & Security > "Open Anyway". After each new version, macOS also asks again for access to the folders, and for the Mac's password to read the saved session.
+- **Windows**: not signed for the beta. SmartScreen warns: "More info" > "Run anyway".
+- **`src/shared/appId.ts`** says who the app is for both systems. Changing it makes another app, without the first one's permissions.
+- **Icons**: `build/icon-mac.png` and `build/icon-win.png` are `stemhub/frontend/app/icon.svg` at 1024 pixels, with the margin macOS wants on the first.
 
 ## Test against a real backend
 

@@ -15,10 +15,11 @@ setDefaultResultOrder("ipv4first");
  */
 const filesFromTheRoot = { name: "files-from-the-root", config: () => ({ base: "/" }) };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     main: {
-        define: mainDefine(process.env),
-        build: { outDir: "out/main" },
+        define: mainDefine(process.env, mode),
+        // Everything in one file: the installed app has no node_modules (electron-builder.config.ts).
+        build: { outDir: "out/main", externalizeDeps: false },
     },
     preload: {
         build: {
@@ -31,7 +32,7 @@ export default defineConfig({
         root: resolve(__dirname, "src/renderer"),
         plugins: [react(), tailwindcss(), filesFromTheRoot],
         resolve: { alias: rendererAliases, dedupe: rendererDedupe },
-        define: rendererDefine(process.env),
+        define: rendererDefine(process.env, mode),
         // the backend allows this origin (CORS, stemhub/backend/src/stemhub/main.py); the pages live in stemhub/frontend
         server: { port: 5173, strictPort: true, fs: { allow: [__dirname] } },
         build: {
@@ -39,4 +40,4 @@ export default defineConfig({
             rollupOptions: { input: ["index", "save-box", "menu"].map((page) => resolve(__dirname, `src/renderer/${page}.html`)) },
         },
     },
-});
+}));

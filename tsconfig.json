@@ -21,6 +21,6 @@
       "*": ["./node_modules/@types/*", "./node_modules/*"]
     }
   },
-  "include": ["src", "*.ts", "*.mts"],
+  "include": ["src", "scripts", "*.ts", "*.mts"],
   "exclude": ["node_modules", "out"]
 }

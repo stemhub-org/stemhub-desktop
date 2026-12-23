@@ -37,22 +37,41 @@ export const rendererDedupe = [
     "recharts",
 ];
 
-const apiUrl = (env: NodeJS.ProcessEnv) => env.STEMHUB_API_URL ?? "http://localhost:8000";
-const siteUrl = (env: NodeJS.ProcessEnv) => env.STEMHUB_SITE_URL ?? "https://stemhub.fr";
+type Env = Record<string, string | undefined>;
+/** Of the build that goes in the installers (npm run package). */
+const RELEASE = "release";
+
+export function addresses(env: Env, mode: string): { api: string; site: string } {
+    if (mode === RELEASE && !env.STEMHUB_API_URL) throw new Error("Set STEMHUB_API_URL: the installed app needs the address of the API.");
+    const found = { api: env.STEMHUB_API_URL || "http://localhost:8000", site: env.STEMHUB_SITE_URL || "https://stemhub.fr" };
+    if (mode === RELEASE) {
+        checkEncrypted("STEMHUB_API_URL", found.api);
+        checkEncrypted("STEMHUB_SITE_URL", found.site);
+    }
+    return found;
+}
+
+/** The session goes through both. Only a server on this computer can do without, to try an installer. */
+function checkEncrypted(name: string, address: string): void {
+    const url = URL.canParse(address) ? new URL(address) : null;
+    if (url?.protocol !== "https:" && !(url?.protocol === "http:" && url.hostname === "localhost")) throw new Error(`${name} must start with https://`);
+}
 
 /** The same addresses for the app core, filled in at build time too. */
-export function mainDefine(env: NodeJS.ProcessEnv): Record<string, string> {
+export function mainDefine(env: Env, mode: string): Record<string, string> {
+    const { api, site } = addresses(env, mode);
     return {
-        "process.env.STEMHUB_API_URL": JSON.stringify(apiUrl(env)),
-        "process.env.STEMHUB_SITE_URL": JSON.stringify(siteUrl(env)),
+        "process.env.STEMHUB_API_URL": JSON.stringify(api),
+        "process.env.STEMHUB_SITE_URL": JSON.stringify(site),
     };
 }
 
 /** The NEXT_PUBLIC_ settings the frontend reads, filled in at build time. */
-export function rendererDefine(env: NodeJS.ProcessEnv): Record<string, string> {
+export function rendererDefine(env: Env, mode: string): Record<string, string> {
+    const { api, site } = addresses(env, mode);
     return {
-        "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(apiUrl(env)),
-        "process.env.NEXT_PUBLIC_SITE_URL": JSON.stringify(siteUrl(env)),
+        "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(api),
+        "process.env.NEXT_PUBLIC_SITE_URL": JSON.stringify(site),
         "process.env.NEXT_PUBLIC_PLATFORM": JSON.stringify("desktop"),
     };
 }

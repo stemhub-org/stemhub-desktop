@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "StemHub desktop app: the signed-in pages of the web app, in Electron.",
+  "author": "StemHub",
   "main": "out/main/index.js",
   "engines": {
     "node": "26.x"
@@ -12,6 +13,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
+    "package": "electron-vite build --mode release && electron-builder --config electron-builder.config.ts --publish never",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
@@ -41,6 +43,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "@vitest/coverage-v8": "^4.1.12",
     "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4",

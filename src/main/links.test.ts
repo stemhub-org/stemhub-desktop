@@ -30,14 +30,17 @@ describe("registerLinks", () => {
         return setAsDefaultProtocolClient.mock.calls;
     };
 
-    it("makes the installed app the one that opens them", () => {
-        expect(registered(true, "darwin")).toEqual([["stemhub"]]);
+    it("makes the installed app the one that opens them, on Windows", () => {
         // After "--", nothing in a link can pass for one of the app's options.
         expect(registered(true, "win32")).toEqual([["stemhub", "/bin/app", ["--"]]]);
     });
 
-    it("while developing, only on Windows: macOS needs the installed app", () => {
-        expect(registered(false, "darwin")).toEqual([]);
+    it("works on Windows while developing too", () => {
         expect(registered(false, "win32")).toEqual([["stemhub", "/bin/app", [expect.stringMatching(/^(\/|[A-Z]:)/), "--"]]]);
+    });
+
+    it("leaves it to macOS, which reads the installed app", () => {
+        expect(registered(true, "darwin")).toEqual([]);
+        expect(registered(false, "darwin")).toEqual([]);
     });
 });
