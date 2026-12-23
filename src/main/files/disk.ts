@@ -11,6 +11,9 @@ export async function sha256OfFile(file: string): Promise<string> {
     return hash.digest("hex");
 }
 
+/** Some drives only keep dates to 2 seconds, and Windows' are a little behind its clock. */
+export const DATE_PRECISION_MS = 2_000;
+
 /** The system's code for a failed file operation, such as "ENOENT". */
 export const codeOf = (error: unknown): string | null =>
     error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : null;

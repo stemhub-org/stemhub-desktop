@@ -1,6 +1,12 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+// Node's own localStorage, from version 25, hides the page's.
+if (typeof window !== "undefined") {
+    const { window: page } = (globalThis as unknown as { jsdom: { window: Window } }).jsdom;
+    for (const name of ["localStorage", "sessionStorage"] as const) Object.defineProperty(globalThis, name, { value: page[name], configurable: true });
+}
+
 beforeEach(() => {
     // the main process's tests run in Node, without a window
     if (typeof window === "undefined") return;

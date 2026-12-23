@@ -12,6 +12,7 @@ import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { applicationFolders } from "./files/applications";
+import { documentsFolder, foldersThere } from "./files/systemFolders";
 import { linkIn, readLink, registerLinks } from "./links";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
@@ -253,12 +254,12 @@ function startCore(session: Session): void {
         apiUrl: API_URL,
         appVersion: app.getVersion(),
         appData: app.getPath("userData"),
-        documents: app.getPath("documents"),
+        documents: documentsFolder(app),
         home: app.getPath("home"),
         applications: applicationFolders(process.platform, app.getPath("home"), process.env),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         isSetUp: () => preferences.isSetUp,
-        sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
+        sharedFolders: foldersThere(app, ["desktop", "downloads", "music"]),
         onChange: () => {
             menu?.refresh();
             frame.refresh();
@@ -385,7 +386,13 @@ app.on("open-url", (event, link) => {
 });
 
 // One app at a time: two would each have their own idea of the session.
-if (app.requestSingleInstanceLock()) void app.whenReady().then(start);
+if (app.requestSingleInstanceLock())
+    app.whenReady().then(start).catch((error: unknown) => {
+        // Nothing may be on the screen yet.
+        console.error("Couldn't start:", error);
+        dialog.showErrorBox("StemHub couldn't start", error instanceof Error ? error.message : String(error));
+        app.quit();
+    });
 else app.quit();
 
 // Auto-save goes on without a window: only "Quit" ends the app. Electron quits if nobody listens.

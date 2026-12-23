@@ -1,5 +1,6 @@
 // Notices when a DAW has saved a project, in the folders projects are in.
 import { join } from "node:path";
+import { DATE_PRECISION_MS } from "../files/disk";
 import { driveOf } from "../files/drives";
 import { pathKey } from "../files/manifest";
 import { FolderWatch } from "./folderWatch";
@@ -13,8 +14,6 @@ const CHECK_MS = 30_000;
 const LOOK_MS = 5 * 60_000;
 /** And how soon after a change in what is watched: it takes the system a moment. */
 const SETTLE_MS = 1_000;
-/** Some drives only keep dates to 2 seconds. */
-const DATE_PRECISION_MS = 2_000;
 
 export interface WatcherOptions {
     /** The folders to watch with their subfolders. They may not exist yet. Asked again regularly, as `folders`. */

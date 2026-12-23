@@ -162,6 +162,13 @@ describe("a file it doesn't know", () => {
         expect(history()).toEqual([["Night Drive", "main: 0"], ["Idea", "main: 2"]]);
     });
 
+    it("takes a save made as it starts for a new one, though its date is a little behind", async () => {
+        const file = write("Projects/Idea.flp", "one");
+        auto.saved(file, Date.now() - 1_000);
+        await settled();
+        expect(history()[1]).toEqual(["Idea", "main: 1"]);
+    });
+
     it("goes on with the project of its name that has this very file", async () => {
         await known("Projects/Night Drive.flp");
         for (let i = 0; i < 120; i += 1) server.push(MAIN);
@@ -674,7 +681,7 @@ describe("the files the user wants on StemHub", () => {
         auto.wake();
         await settled();
         expect(history()[1]).toEqual(["Song", "main: 1"]);
-        expect((await WantedFiles.open(join(root, "wanted.json"))).list()).toEqual([]);
+        await vi.waitFor(async () => expect((await WantedFiles.open(join(root, "wanted.json"))).list()).toEqual([]));
     });
 
     it("never go to the next user, unless they save them", async () => {
@@ -698,7 +705,7 @@ describe("the files the user wants on StemHub", () => {
     it("wait for a drive that isn't plugged in, saying so", async () => {
         await close();
         await open({ retryMs: 60_000 });
-        const file = join("/Volumes", `None ${randomUUID()}`, "Song.flp");
+        const file = join(process.platform === "win32" ? "Q:\\" : "/Volumes", `None ${randomUUID()}`, "Song.flp");
         await auto.send([{ file, savedAt: LONG_AGO }]);
         await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", problem: expect.stringContaining("plugged in") }]));
         expect(wanted.list()).toHaveLength(1);

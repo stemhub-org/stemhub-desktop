@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { chmodSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -105,7 +105,8 @@ describe("ProjectWatcher", { timeout: 30_000 }, () => {
         renameSync(old, join(projects, "Old.flp"));
         await settle();
         expect(saved()).toEqual([]);
-        copyFileSync(join(projects, "Old.flp"), join(projects, "New.flp"));
+        // Not copied: on Windows, a copy keeps the date.
+        write("New.flp");
         await expectSaved(join(projects, "New.flp"));
         chmodSync(join(projects, "New.flp"), 0o600);
         await settle();

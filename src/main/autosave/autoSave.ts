@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ApiClient } from "../api/client";
 import { ApiError, signedOutError } from "../api/errors";
 import type { Project } from "../api/schemas";
-import { codeOf, sha256OfFile } from "../files/disk";
+import { codeOf, DATE_PRECISION_MS, sha256OfFile } from "../files/disk";
 import { driveName, driveOf } from "../files/drives";
 import { pathKey } from "../files/manifest";
 import { SaveError, type Prepared, type SaveQueue } from "../saves";
@@ -288,7 +288,7 @@ export class AutoSave {
             const candidates = match.kind === "unsure" ? match.candidates : [];
             if (candidates.length === 0 && wantedBy === null && !isWatched(file)) return this.forget(file);
             // Saved while the app was closed, maybe long ago: not sent as a new project without asking.
-            if (candidates.length > 0 || (wantedBy === null && savedAt < this.startedAt)) return this.ask(file, candidates, user.account);
+            if (candidates.length > 0 || (wantedBy === null && savedAt < this.startedAt - DATE_PRECISION_MS)) return this.ask(file, candidates, user.account);
         }
         return this.isClosed ? null : this.newProject(file, user);
     }

@@ -91,7 +91,8 @@ step(`installed: ${executable}`);
 await quit();
 
 try {
-    spawn(executable, [`--remote-debugging-port=${PORT}`], { stdio: "inherit" });
+    // Windows only shows what the app says when asked to.
+    spawn(executable, [`--remote-debugging-port=${PORT}`], { stdio: "inherit", env: { ...process.env, ELECTRON_ENABLE_LOGGING: "1" } });
     await until("the sign-in page", () => isOn("/login"));
     step("it opens on the sign-in page");
 
@@ -105,6 +106,10 @@ try {
     openLink("stemhub://open");
     await until("a link to start the app", isRunning);
     step("a link starts the app");
+} catch (error) {
+    console.log("The app's windows:", await fetch(`http://127.0.0.1:${PORT}/json`).then((answer) => answer.text(), String));
+    console.log("The page:", await inPage("location.href + '\\n' + document.body.innerText").catch(String));
+    throw error;
 } finally {
     // Also after a failure: the step would wait for the app.
     await quit();
