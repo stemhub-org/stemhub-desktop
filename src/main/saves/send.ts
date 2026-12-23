@@ -15,17 +15,14 @@ export interface SendOptions {
     onProgress?: (done: number, total: number) => void;
 }
 
-/** Creates the version, then forgets the local copy. If it fails, the save stays in the store.
- * Fails with `BranchRefused` when it could go on another branch. */
+/** Uploads what is missing, then creates the version. The save stays in the store: whoever sends it
+ * removes it. Fails with `BranchRefused` when it could go on another branch. */
 export async function sendSave(save: Save, options: SendOptions): Promise<Version> {
-    const { api, store, signal } = options;
+    const { api, signal } = options;
     const files = [...new Set(filesOf(save.version.manifest).map(({ sha256 }) => sha256))];
     await upload(await api.checkMissing(save.project_id, files, signal), save, options);
     signal?.throwIfAborted();
-    const version = await createVersion(save, options);
-    // The version exists: a leftover record is only sent again, to no effect.
-    await store.remove(save.version.version_id).catch((error: unknown) => console.error("Couldn't forget a finished save:", error));
-    return version;
+    return createVersion(save, options);
 }
 
 async function createVersion(save: Save, options: SendOptions): Promise<Version> {

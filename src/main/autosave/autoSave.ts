@@ -37,6 +37,8 @@ export interface AutoSaveOptions {
 export interface AutoSaved extends Prepared {
     /** The project made for this file, at its first save. */
     newProject: Project | null;
+    /** When the DAW saved it, in milliseconds: long ago if it had to wait, or if the app was closed. */
+    savedAt: number;
 }
 
 export interface PendingFile {
@@ -217,8 +219,9 @@ export class AutoSave {
 
     private async trySaving(file: string, { newProject }: Linked): Promise<void> {
         try {
+            const { savedAt } = this.itemOf(file);
             const prepared = await this.options.queue.save({ projectFile: file, message: null });
-            this.tell({ ...prepared, newProject });
+            this.tell({ ...prepared, newProject, savedAt });
         } catch (error) {
             // Opened, copied or restored, but not changed.
             if (!(error instanceof SaveError && error.kind === "unchanged")) throw error;

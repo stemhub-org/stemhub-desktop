@@ -6,6 +6,7 @@ import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
 import { pluginRecordFile } from "./pluginRecord";
 import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, isAppUrl, rendererFile } from "./routes";
+import { openBoxWindow, serveSaveBox, type SaveBox } from "./saveBox";
 import { Session } from "./session";
 import { serveSession } from "./sessionIpc";
 
@@ -24,6 +25,9 @@ protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
+/** The app's window, when it is open. The corner box has its own. */
+let mainWindow: BrowserWindow | null = null;
+
 function createWindow(): void {
     const window = new BrowserWindow({
         width: 1280,
@@ -40,6 +44,10 @@ function createWindow(): void {
             sandbox: true,
             nodeIntegration: false,
         },
+    });
+    mainWindow = window;
+    window.on("closed", () => {
+        mainWindow = null;
     });
     window.once("ready-to-show", () => window.show());
 
@@ -77,13 +85,14 @@ function openSession(): Session {
         ipc: ipcMain,
         session,
         appOrigin: PAGES_ORIGIN,
-        broadcast: (channel, ...args) => BrowserWindow.getAllWindows().forEach((window) => window.webContents.send(channel, ...args)),
+        broadcast: (channel, ...args) => mainWindow?.webContents.send(channel, ...args),
     });
     return session;
 }
 
 /** Saves left by the last run start going out at once. */
 function startCore(session: Session): void {
+    let box: SaveBox | null = null;
     const opening = openCore({
         session,
         apiUrl: API_URL,
@@ -92,8 +101,15 @@ function startCore(session: Session): void {
         documents: app.getPath("documents"),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
+        onAutoSaved: (saved) => box?.saved(saved),
+        onSent: (sent) => box?.sent(sent),
     });
-    opening.then(({ wake }) => powerMonitor.on("resume", wake)).catch((error: unknown) => console.error("Couldn't open the saves:", error));
+    opening
+        .then((core) => {
+            powerMonitor.on("resume", core.wake);
+            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: (onClosed) => openBoxWindow(`${PAGES_ORIGIN}/save-box.html`, onClosed) });
+        })
+        .catch((error: unknown) => console.error("Couldn't open the saves:", error));
     closeBeforeQuitting(opening);
 }
 
@@ -116,11 +132,10 @@ function closeBeforeQuitting(opening: Promise<Core>): void {
 
 /** Opening the app again shows the window it already has. */
 function showWindow(): void {
-    const [window] = BrowserWindow.getAllWindows();
-    if (!window) return createWindow();
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
+    if (!mainWindow) return createWindow();
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
 }
 
 function start(): void {
@@ -138,7 +153,7 @@ function start(): void {
 
     // macOS: clicking the Dock icon with no window open opens one
     app.on("activate", () => {
-        if (BrowserWindow.getAllWindows().length === 0) createWindow();
+        if (!mainWindow) createWindow();
     });
     app.on("second-instance", showWindow);
 }

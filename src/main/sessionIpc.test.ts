@@ -45,7 +45,7 @@ describe("serveSession", () => {
         expect(session.save).not.toHaveBeenCalled();
     });
 
-    it("tells every window about a change", () => {
+    it("tells the pages about a change", () => {
         const { session, send } = setUp();
         session.onChange.mock.calls[0][0](null);
         expect(send).toHaveBeenCalledWith(SESSION_CHANNELS.changed, null);

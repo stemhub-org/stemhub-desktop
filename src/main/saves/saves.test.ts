@@ -152,7 +152,7 @@ describe("prepareSave", () => {
 });
 
 describe("sendSave", () => {
-    it("uploads what is missing, once each, creates the version and forgets the copy", async () => {
+    it("uploads what is missing, once each, and creates the version", async () => {
         const { file, project } = song();
         const { save } = await prepare(file);
         // Changed since: the version is still the project that was saved.
@@ -164,23 +164,12 @@ describe("sendSave", () => {
         expect([...server.files.values()].toSorted()).toEqual(["hat", "kick", project.toString("latin1")].toSorted());
         expect(server.createVersion).toHaveBeenCalledExactlyOnceWith(save.branch_id, save.version);
         expect(onProgress.mock.calls).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
-        expect((await store.list()).saves).toEqual([]);
-        expect(storedFiles()).toEqual([]);
 
         // The next save only sends what changed.
         add("Song/lead.wav", "lead");
         add("Song/Song.flp", project);
         await sendSave((await prepare(file)).save, { api: server, store });
         expect(server.uploadFile).toHaveBeenCalledTimes(4);
-    });
-
-    it("has sent the version even if the copy can't be deleted", async () => {
-        const { save } = await prepare(song().file);
-        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        vi.spyOn(store, "remove").mockRejectedValueOnce(new Error("EBUSY"));
-        expect((await sendSave(save, { api: fakeServer(), store })).id).toBe(save.version.version_id);
-        expect(logged).toHaveBeenCalledOnce();
-        logged.mockRestore();
     });
 
     it("keeps the save when it fails, and goes on from there", async () => {

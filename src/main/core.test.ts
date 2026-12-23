@@ -148,6 +148,21 @@ describe("the app core", () => {
         logged.mockRestore();
     });
 
+    it("names a version and changes its message, sent or not", async () => {
+        const file = join(root, "Song.flp");
+        writeFileSync(file, "project");
+        await core.workingCopies.set({ file, account: ids.user, project_id: ids.project, branch_id: ids.branch, version_id: null, sha256: null, approved_outside: [] });
+        const { save } = await core.queue.save({ projectFile: file, message: null });
+        await core.setMessage(save.version.version_id, "808 slide");
+        expect(core.queue.list()[0]?.save.version.message).toBe("808 slide");
+        // Signed out: only what this computer knows.
+        expect(await core.nameOf(save)).toEqual({ projectName: "Song", number: 1 });
+        await expect(core.setMessage(ids.version, "hi")).rejects.toMatchObject({ kind: "signed_out" });
+        session.save("good", { remember: false });
+        await core.setMessage(ids.version, "hi");
+        expect(requests).toHaveBeenCalledWith(`/versions/${ids.version}`);
+    });
+
     it("makes a version of each save in the DAWs' folders, and in those of the projects it knows", async () => {
         const usual = join(root, "Documents", "Image-Line", "FL Studio", "Projects");
         mkdirSync(usual, { recursive: true });

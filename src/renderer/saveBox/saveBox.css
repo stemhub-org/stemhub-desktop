@@ -1,0 +1,27 @@
+/* Only the box shows: its window is transparent. */
+body {
+    background: transparent;
+    overflow: hidden;
+}
+
+@keyframes save-box-time {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}
+
+/* The time left before the box goes: its end is what closes it. Held while the pointer is on the box. */
+.save-box-time {
+    transform-origin: left;
+    animation: save-box-time 6s linear forwards;
+}
+.save-box:hover .save-box-time {
+    animation-play-state: paused;
+}
+
+.save-box {
+    transition: opacity 200ms;
+}

@@ -59,6 +59,7 @@ const save = (number: number, files: readonly { sha256: string; size: number }[]
     },
     outside: [],
     approved: true,
+    message_changed: false,
     own_branch: null,
     unsaved: [],
 });

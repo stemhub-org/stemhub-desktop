@@ -1,0 +1,164 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SavedVersion } from "../../shared/saveBox";
+import { SaveBox } from "./SaveBox";
+
+const V16: SavedVersion = { versionId: "a", projectName: "Night Drive", number: 16, ownBranch: null };
+let show: (version: SavedVersion) => void;
+const addMessage = vi.fn<(id: string, message: string) => Promise<string | null>>();
+const close = vi.fn();
+const resize = vi.fn();
+
+const open = async (version: SavedVersion | null = V16) => {
+    window.saveBox = {
+        read: async () => version,
+        onShow: (listener) => {
+            show = listener;
+            return vi.fn();
+        },
+        addMessage,
+        resize,
+        close,
+    };
+    await act(async () => void render(<SaveBox />));
+};
+const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Message" });
+const write = (text: string) => {
+    act(() => field().focus());
+    fireEvent.change(field(), { target: { value: text } });
+};
+const submit = () => act(async () => void fireEvent.submit(field().closest("form")!));
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("ResizeObserver", class {
+        constructor(private readonly tell: () => void) {}
+        observe() {
+            this.tell();
+        }
+        disconnect() {}
+    });
+    addMessage.mockReset().mockResolvedValue(null);
+    close.mockReset();
+    resize.mockReset();
+});
+afterEach(() => void vi.useRealTimers());
+
+describe("the corner box's page", () => {
+    it("says what was saved, and goes away by itself", async () => {
+        await open();
+        expect(screen.getByText("Saved as v16 · Night Drive")).toBeTruthy();
+        expect(resize).toHaveBeenCalled();
+        // The DAW keeps the keyboard.
+        expect(document.activeElement).toBe(document.body);
+        expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
+        // The name React listens to where animations don't exist, as in jsdom.
+        fireEvent(screen.getByTestId("time"), new Event("webkitAnimationEnd", { bubbles: true }));
+        expect(close).not.toHaveBeenCalled();
+        await pass(200);
+        expect(close).toHaveBeenCalledExactlyOnceWith("a");
+    });
+
+    it("shows nothing without a version, nor a number it doesn't know", async () => {
+        await open(null);
+        expect(document.body.textContent).toBe("");
+        act(() => show({ ...V16, number: null }));
+        expect(screen.getByText("Saved · Night Drive")).toBeTruthy();
+        act(() => show(V16));
+        expect(screen.getByText("Saved as v16 · Night Drive")).toBeTruthy();
+    });
+
+    it("stays while the user writes, then adds the message and goes", async () => {
+        await open();
+        fireEvent.click(screen.getByText(/Saved as/));
+        expect(document.activeElement).toBe(field());
+        expect(screen.queryByTestId("time")).toBeNull();
+        write(" 808 slide ");
+        act(() => field().blur());
+        expect(screen.queryByTestId("time")).toBeNull();
+        await submit();
+        expect(addMessage).toHaveBeenCalledExactlyOnceWith("a", "808 slide");
+        expect(screen.getByRole("status").textContent).toBe("Message added to v16");
+        await pass(1_900);
+        expect(close).not.toHaveBeenCalled();
+        await pass(100);
+        await pass(200);
+        expect(close).toHaveBeenCalledExactlyOnceWith("a");
+    });
+
+    it("counts again when the user leaves without writing", async () => {
+        await open();
+        act(() => field().focus());
+        expect(screen.getByRole("button", { name: /Add/ })).toBeTruthy();
+        fireEvent.blur(field(), { relatedTarget: screen.getByRole("button", { name: /Add/ }) });
+        expect(screen.queryByTestId("time")).toBeNull();
+        act(() => field().blur());
+        expect(screen.getByTestId("time")).toBeTruthy();
+    });
+
+    it.each([
+        ["Escape", () => fireEvent.keyDown(field(), { key: "Escape" })],
+        ["the close button", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
+        ["Enter without a message", () => fireEvent.submit(field().closest("form")!)],
+    ])("closes with %s", async (_name, leave) => {
+        await open();
+        act(() => field().focus());
+        fireEvent.keyDown(field(), { key: "a" });
+        leave();
+        await pass(200);
+        expect(close).toHaveBeenCalledExactlyOnceWith("a");
+        expect(addMessage).not.toHaveBeenCalled();
+    });
+
+    it("keeps the text when the message can't be added", async () => {
+        addMessage.mockResolvedValueOnce("Can't reach StemHub.");
+        await open();
+        write("808 slide");
+        await submit();
+        expect(screen.getByRole("alert").textContent).toBe("Not added to v16. Can't reach StemHub.");
+        expect(field().value).toBe("808 slide");
+        await submit();
+        expect(screen.getByRole("status")).toBeTruthy();
+    });
+
+    it("keeps the text for the next version when another save comes, even while closing", async () => {
+        await open();
+        write("808 slide");
+        fireEvent.keyDown(field(), { key: "Escape" });
+        act(() => show({ ...V16, versionId: "b", number: 17 }));
+        await pass(1_000);
+        expect(close).not.toHaveBeenCalled();
+        await submit();
+        expect(addMessage).toHaveBeenCalledExactlyOnceWith("b", "808 slide");
+    });
+
+    it.each([
+        ["added", null, "", undefined],
+        ["refused", "Try again.", "for v16", "Not added to v16. Try again."],
+    ])("doesn't mix up two versions when a save comes while a message is being sent, then %s", async (_name, answer, text, error) => {
+        const adding = Promise.withResolvers<string | null>();
+        addMessage.mockReturnValueOnce(adding.promise);
+        await open();
+        write("for v16");
+        await submit();
+        await submit();
+        expect(addMessage).toHaveBeenCalledOnce();
+        act(() => show({ ...V16, versionId: "b", number: 17 }));
+        expect(screen.getByText("Saved as v16 · Night Drive")).toBeTruthy();
+        await act(async () => adding.resolve(answer));
+        expect(screen.getByText("Saved as v17 · Night Drive")).toBeTruthy();
+        expect(field().value).toBe(text);
+        expect(screen.queryByRole("alert")?.textContent).toBe(error);
+        expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("tells that the version went on a new branch", async () => {
+        await open();
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        act(() => show({ ...V16, number: 1, ownBranch: "main-2" }));
+        await pass(1_000);
+        expect(close).not.toHaveBeenCalled();
+        expect(screen.getByText(/Someone else saved meanwhile/).textContent).toContain("main-2");
+    });
+});

@@ -15,7 +15,11 @@ export default defineConfig({
         build: { outDir: "out/main" },
     },
     preload: {
-        build: { outDir: "out/preload" },
+        build: {
+            outDir: "out/preload",
+            // One per window, each on its own: a sandboxed preload can't load another file.
+            rollupOptions: { input: { index: resolve(__dirname, "src/preload/index.ts"), saveBox: resolve(__dirname, "src/preload/saveBox.ts") } },
+        },
     },
     renderer: {
         root: resolve(__dirname, "src/renderer"),
@@ -26,7 +30,7 @@ export default defineConfig({
         server: { port: 5173, strictPort: true, fs: { allow: [__dirname] } },
         build: {
             outDir: resolve(__dirname, "out/renderer"),
-            rollupOptions: { input: resolve(__dirname, "src/renderer/index.html") },
+            rollupOptions: { input: [resolve(__dirname, "src/renderer/index.html"), resolve(__dirname, "src/renderer/save-box.html")] },
         },
     },
 });

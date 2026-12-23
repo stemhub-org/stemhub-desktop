@@ -109,6 +109,95 @@ describe("SaveQueue", () => {
         expect(server.messagesOf(MAIN)).toEqual(["one", "two", "three"]);
     });
 
+    it("changes the message of a save that waits, even after a restart", async () => {
+        offline();
+        const first = await save("one");
+        await reopen();
+        expect(await queue.describe(first, "  808 slide  ")).toBe(true);
+        await reopen();
+        expect(states()).toMatchObject([["808 slide", expect.anything()]]);
+        await queue.describe(first, " ");
+        expect(states()).toMatchObject([[null, expect.anything()]]);
+        await queue.describe(first, "x".repeat(600));
+        online();
+        await allSent();
+        expect(server.messagesOf(MAIN)).toEqual(["x".repeat(500)]);
+        expect(await queue.describe(first, "too late")).toBe(false);
+    });
+
+    it("keeps a message given while the save is being sent, even if the network is cut", async () => {
+        const create = server.createVersion.getMockImplementation()!;
+        let described: Promise<boolean> | undefined;
+        server.createVersion.mockImplementationOnce(async (branch, version) => {
+            const made = await create(branch, version);
+            described = queue.describe(version.version_id, "in time");
+            return made;
+        });
+        server.updateMessage.mockRejectedValueOnce(networkError("cut"));
+        await save("one");
+        await allSent();
+        expect(await described).toBe(true);
+        expect(server.messagesOf(MAIN)).toEqual(["in time"]);
+        expect(server.updateMessage).toHaveBeenCalledTimes(2);
+        expect(onSent).toHaveBeenCalledOnce();
+        expect(onSent.mock.calls[0]![0].version.message).toBe("in time");
+        expect(readdirSync(join(root, "saves")).filter((name) => name.endsWith(".json"))).toEqual([]);
+    });
+
+    it("leaves alone a message changed on the server, when a finished save is sent again", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.spyOn(SaveStore.prototype, "remove").mockRejectedValueOnce(new Error("EBUSY"));
+        const id = await save("one");
+        await allSent();
+        await server.updateMessage(id, "from the website");
+        await reopen();
+        await allSent();
+        expect(server.messagesOf(MAIN)).toEqual(["from the website"]);
+        logged.mockRestore();
+    });
+
+    it("lets the other saves be changed while a message is being sent, and drops one the server refuses", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const create = server.createVersion.getMockImplementation()!;
+        const patch = Promise.withResolvers<Version>();
+        server.createVersion.mockImplementationOnce(async (branch, version) => {
+            const made = await create(branch, version);
+            void queue.describe(version.version_id, "in time");
+            return made;
+        });
+        server.updateMessage.mockReturnValueOnce(patch.promise);
+        await save("one");
+        await vi.waitFor(() => expect(server.updateMessage).toHaveBeenCalledOnce());
+        const second = await save("two");
+        expect(await queue.describe(second, "two, described")).toBe(true);
+        patch.reject(new ApiError("refused", "Version not found", { status: 404 }));
+        await allSent();
+        expect(server.messagesOf(MAIN)).toEqual(["one", "two, described"]);
+        expect(logged).toHaveBeenCalledOnce();
+    });
+
+    it("has sent the version even if the copy can't be deleted", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.spyOn(SaveStore.prototype, "remove").mockRejectedValueOnce(new Error("EBUSY"));
+        await save("one");
+        await allSent();
+        expect(onSent).toHaveBeenCalledOnce();
+        expect(logged).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the message given while the save moves to another branch", async () => {
+        const make = server.createBranch.getMockImplementation()!;
+        server.push(MAIN);
+        server.createBranch.mockImplementationOnce(async (project, name, start) => {
+            await queue.describe(queue.list()[0]!.save.version.version_id, "mine");
+            return make(project, name, start);
+        });
+        await save("one");
+        await allSent();
+        expect(server.messagesOf(MAIN)).toEqual(["theirs"]);
+        expect([...server.versions.values()].map(({ message }) => message)).toEqual(["theirs", "mine"]);
+    });
+
     it("tries again by itself", async () => {
         server.uploadFile.mockRejectedValueOnce(networkError("cut"));
         server.createVersion.mockRejectedValueOnce(new ApiError("server", "down", { status: 500, retryable: true }));

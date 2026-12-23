@@ -102,7 +102,7 @@ async function copyFiles(
 }
 
 /** Counted in whole characters, as the server does. */
-const messageOf = (message: string | null) => Array.from(message?.trim() ?? "").slice(0, MAX_MESSAGE_LENGTH).join("").trim() || null;
+export const messageOf = (message: string | null) => Array.from(message?.trim() ?? "").slice(0, MAX_MESSAGE_LENGTH).join("").trim() || null;
 
 function saveOf(request: SaveRequest, dawName: string, collected: Collected, project: Copy, { assets, unreadable }: CopiedFiles): Save {
     const { mainPath, dawVersion, files, references } = collected;
@@ -140,6 +140,7 @@ function saveOf(request: SaveRequest, dawName: string, collected: Collected, pro
         },
         outside,
         approved: outside.every(({ source }) => approved.has(source)),
+        message_changed: false,
         own_branch: null,
         unsaved,
     };

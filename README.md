@@ -55,7 +55,7 @@ Push the Stemhub commit first: nobody else could get it otherwise.
 
 ## App core
 
-The main process (`src/main/`) does the work, with or without a window open. The pages only reach it through `window.stemhub` (`src/shared/bridge.ts`, exposed by `src/preload/`).
+The main process (`src/main/`) does the work, with or without a window open. The pages only reach it through `window.stemhub` (`src/shared/bridge.ts`), and the corner box through `window.saveBox` (`src/shared/saveBox.ts`), both exposed by `src/preload/`.
 
 - **`index.ts`** opens the window. Once built, the app is served from `app://stemhub` (`routes.ts`), which the backend allows (CORS, `stemhub/backend/src/stemhub/main.py`), with a content security policy. Links that open a new window or leave the app open in the browser; file: and javascript: links open nothing.
 - **`session.ts`** keeps the access token, for the pages and the core alike. The web app's `lib/authToken.ts` is replaced by `src/renderer/authToken.ts`, so signing in or out on the web's pages does it for the whole app. "Remember me" writes the token to the user's app data, encrypted by the system (Keychain, DPAPI).
@@ -67,6 +67,8 @@ The main process (`src/main/`) does the work, with or without a window open. The
 - **`signedInUser.ts`** tells whose session it is, offline too: a file never goes on with another user's project.
 - **`watch/`** notices the projects a DAW saves in its usual folders and in those of known projects, once they are completely written.
 - **`autosave/`** makes a version of each of these saves. A file the app doesn't know goes on with a project when that is sure: an exact copy, or the DAW's next "Save new version" name (`match.ts`). When it only looks like one, the user is asked. Anything else becomes a new project in the DAWs' usual folders, and is left alone elsewhere.
+- **`saveBox/`** is the box in the corner of the screen after each of these saves, to add a message to the version. It has its own window, which leaves the keyboard to the DAW until it is clicked, its own page (`src/renderer/saveBox/`) and its own preload, without the session. A message can be given before, while or after the version is sent.
+- **`versionNames.ts`** says what the screens call a version: its project, and its number on its branch.
 - **`core.ts`** puts these together, and `index.ts` plugs it into Electron.
 - **`restores/`** brings a version back in a new folder, hidden until it is complete; the user's files are never touched. Every file is checked, and those already on the computer aren't downloaded again. The DAW's module corrects the project's sample paths when the DAW would open other files. It also reads the versions saved by the plugin (`versionFiles.ts`).
 - **`files/`** is what both share. Paths a version keeps must work on macOS and Windows, so `safePaths.ts` renames what either refuses, and `manifest.ts` applies the backend's rules (`stemhub/backend/contracts/`).

@@ -10,9 +10,10 @@ import { isInUse } from "./files/disk";
 import { isInside } from "./files/folderFiles";
 import { importPluginRecord, type ImportOptions } from "./pluginRecord";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
-import { SaveQueue, SaveStore, type QueueOptions } from "./saves";
+import { SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
 import type { Session } from "./session";
 import { openSignedInUsers, type SignedInUser, type SignedInUsers } from "./signedInUser";
+import { versionNames, type VersionName } from "./versionNames";
 import { ProjectWatcher } from "./watch";
 import { WorkingCopies } from "./workingCopies";
 
@@ -45,6 +46,10 @@ export interface Core {
     workingCopies: WorkingCopies;
     /** Tries everything that waits again, as when the computer wakes up. */
     wake(): void;
+    /** What to call a version just saved. */
+    nameOf(save: Save): Promise<VersionName>;
+    /** Changes a version's message, sent or not. */
+    setMessage(versionId: string, message: string | null): Promise<void>;
     /** Restores a version, and records what its project file holds: a save of it builds on this version. */
     restore(request: RestoreRequest, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
     /** Before the app quits: ends once the saves being copied are safe. */
@@ -80,6 +85,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         since: seen.atStart,
         isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),
     });
+    const names = versionNames(users.signedIn);
     plugin.start();
     const wake = () => {
         queue.wake();
@@ -96,6 +102,12 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         autoSave,
         workingCopies,
         wake,
+        nameOf: (save) => names.nameOf(save, queue.list().map((queued) => queued.save)),
+        async setMessage(versionId, message) {
+            if (await queue.describe(versionId, message)) return;
+            const { api: own } = await users.signedIn();
+            await own.updateMessage(versionId, message);
+        },
         async close() {
             plugin.stop();
             watcher.close();

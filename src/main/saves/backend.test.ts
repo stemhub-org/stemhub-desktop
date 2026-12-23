@@ -10,6 +10,7 @@ import { networkError } from "../api/errors";
 import { newAccount } from "../api/testAccount";
 import { projectWith } from "../daws/flStudio/testProject";
 import { filesOf, manifestSchema } from "../files/manifest";
+import { versionNames } from "../versionNames";
 import { WorkingCopies } from "../workingCopies";
 
 const baseUrl = process.env.STEMHUB_TEST_API_URL ?? "";
@@ -73,7 +74,7 @@ describe.skipIf(!baseUrl)("a save on the StemHub API", () => {
         expect(text("_con.mid")).toBe("reserved by Windows");
         if (process.platform !== "win32") expect(text("what_ _yes_.wav")).toBe("refused by Windows");
         expect(contents.get("Night Drive.flp")?.equals(projectWith(join(root, "Packs/a/kick.wav"), join(root, "Packs/b/KICK.wav"), join(root, "gone.wav")))).toBe(true);
-        expect((await reopened.list()).saves).toEqual([]);
+        await reopened.remove(version.id);
     });
 
     it("refuses a save on an outdated version, and keeps it", async () => {
@@ -103,9 +104,12 @@ describe.skipIf(!baseUrl)("a save on the StemHub API", () => {
             writeFileSync(projectFile, message);
             await cut.save({ projectFile, message });
         }
+        const last = cut.list().at(-1)!.save;
+        await cut.describe(last.version.version_id, "mine 3, with a message");
         await cut.close();
         const theirs = await prepareSave({ ...request, projectFile: add("Theirs/Late.flp", "theirs"), projectId: project.id, branchId: main.id, headVersionId: first, parentVersionId: first, message: "theirs" }, options);
         await sendSave(theirs.save, options);
+        await options.store.remove(theirs.save.version.version_id);
 
         const back = await SaveQueue.open(options);
         await vi.waitFor(() => expect(back.list()).toEqual([]), 5000);
@@ -115,7 +119,8 @@ describe.skipIf(!baseUrl)("a save on the StemHub API", () => {
         const messages = async (branch: string) => (await api.listVersions(branch, { limit: 10 })).map(({ message }) => message);
         expect(branches).toHaveLength(2);
         expect(own).toMatchObject({ start_version_id: first, name: expect.stringMatching(/^main \d{4}-/) });
-        expect(await messages(own.id)).toEqual(["mine 3", "mine 2"]);
+        expect(await messages(own.id)).toEqual(["mine 3, with a message", "mine 2"]);
+        expect(await versionNames(signedIn).nameOf({ ...last, branch_id: own.id }, [])).toEqual({ projectName: "Late", number: 2 });
         expect(await messages(main.id)).toEqual(["theirs", "mine 1"]);
         expect(workingCopies.find(projectFile)?.branch_id).toBe(own.id);
     });

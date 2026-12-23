@@ -42,9 +42,16 @@ export function fakeServer() {
                 if (headOf(branch) !== version.expected_head_version_id) throw new ApiError("outdated_save", "Someone saved", { status: 409 });
                 versions.set(version.version_id, { ...version, branch, by: ME });
             }
-            return { id: version.version_id, branch_id: branch } as Version;
+            // As it was made: sent again, a version doesn't change.
+            return { id: version.version_id, branch_id: branch, message: versions.get(version.version_id)!.message } as Version;
         }),
         listBranches: vi.fn(async (project: string) => [...branches].filter(([, branch]) => (branch.project ?? PROJECT) === project).map(([id]) => toBranch(id))),
+        updateMessage: vi.fn(async (id: string, message: string | null) => {
+            const version = versions.get(id);
+            if (!version) throw new ApiError("refused", "Version not found", { status: 404 });
+            versions.set(id, { ...version, message });
+            return { id, branch_id: version.branch, message } as Version;
+        }),
         listVersions: vi.fn(async (branch: string, { limit, before }: { limit: number; before?: string }) => {
             const newest = [...versions.values()].filter((version) => version.branch === branch).toReversed();
             const from = before ? newest.findIndex(({ version_id }) => version_id === before) + 1 : 0;

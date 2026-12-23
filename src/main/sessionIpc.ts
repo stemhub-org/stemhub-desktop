@@ -12,7 +12,7 @@ interface Options {
     ipc: { on(channel: string, listener: (event: IpcEvent, ...args: unknown[]) => void): unknown };
     session: Pick<Session, "token" | "save" | "clear" | "onChange">;
     appOrigin: string;
-    /** Sends to every window of the app. */
+    /** Sends to the app's pages. */
     broadcast(channel: string, ...args: unknown[]): void;
 }
 

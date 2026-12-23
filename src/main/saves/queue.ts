@@ -8,7 +8,7 @@ import { sha256OfFile } from "../files/disk";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
 import { BranchRefused, SaveError } from "./errors";
 import { createOwnBranch, findOwnBranch, newBranchName } from "./newBranch";
-import { prepareSave, type Prepared } from "./prepare";
+import { messageOf, prepareSave, type Prepared } from "./prepare";
 import { sendSave } from "./send";
 import type { Save, SaveStore } from "./store";
 
@@ -41,7 +41,7 @@ export interface Sent {
 /** The user signed in, and the API as them: it refuses to go on once someone else signs in. */
 export interface SignedIn {
     account: string;
-    api: Pick<ApiClient, "checkMissing" | "uploadFile" | "createVersion" | "createBranch" | "listBranches">;
+    api: Pick<ApiClient, "checkMissing" | "uploadFile" | "createVersion" | "updateMessage" | "createBranch" | "listBranches">;
 }
 
 export interface QueueOptions {
@@ -75,6 +75,8 @@ interface Item extends QueuedSave {
 }
 
 const idOf = (save: Save) => save.version.version_id;
+/** Signed out: the next sign-in wakes the queue. */
+const canRetry = (error: unknown): boolean => error instanceof ApiError && (error.retryable || error.kind === "signed_out");
 const toItem = (save: Save): Item => ({ save, state: save.approved ? "waiting" : "needs_approval", problem: null, progress: null, failures: 0, retryAt: 0, isBranchRefused: false });
 
 export class SaveQueue {
@@ -85,6 +87,7 @@ export class SaveQueue {
     /** The saves being forgotten: not to be sent meanwhile. */
     private readonly discarding = new Set<string>();
     private lastTurn: Promise<unknown> = Promise.resolve();
+    private lastRewrite: Promise<unknown> = Promise.resolve();
     private loop: Promise<void> = Promise.resolve();
     private interrupt: () => void = () => undefined;
     private isNudged = false;
@@ -144,18 +147,23 @@ export class SaveQueue {
         return this.inTurn(async () => {
             const item = this.find(versionId);
             if (!item) return;
-            const { store, workingCopies } = this.options;
+            const { workingCopies } = this.options;
             const copy = workingCopies.find(item.save.project_file);
             const sources = new Set([...(copy?.approved_outside ?? []), ...item.save.outside.map(({ source }) => source)]);
             if (copy) await workingCopies.set({ ...copy, approved_outside: [...sources] });
             for (const { save, state } of this.items) {
                 const isSameFile = idOf(save) === versionId || save.project_file === item.save.project_file;
                 if (state !== "needs_approval" || !isSameFile || !save.outside.every(({ source }) => sources.has(source))) continue;
-                await store.update({ ...save, approved: true });
-                this.change(idOf(save), { save: { ...save, approved: true }, state: "waiting" });
+                await this.rewrite(idOf(save), (now) => ({ ...now, approved: true }));
+                this.change(idOf(save), { state: "waiting" });
             }
             this.nudge();
         });
+    }
+
+    /** Changes a save's message, even while it is being sent. false: it isn't in the queue, or no longer. */
+    describe(versionId: string, message: string | null): Promise<boolean> {
+        return this.rewrite(versionId, (save) => ({ ...save, version: { ...save.version, message: messageOf(message) }, message_changed: true }));
     }
 
     /** Tries a refused save again: on another new branch, if the first one was refused too. */
@@ -163,7 +171,7 @@ export class SaveQueue {
         return this.inTurn(async () => {
             const item = this.find(versionId);
             if (item?.state !== "failed") return;
-            if (item.isBranchRefused) await this.rewrite({ ...item.save, own_branch: null });
+            if (item.isBranchRefused) await this.rewrite(versionId, (save) => ({ ...save, own_branch: null }));
             this.change(versionId, { state: "waiting", failures: 0, retryAt: 0, isBranchRefused: false });
             this.nudge();
         });
@@ -200,10 +208,12 @@ export class SaveQueue {
         await workingCopies.update((copy) => (copy.version_id === versionId ? { ...copy, version_id: parent_version_id, sha256: null } : copy));
         for (const { save } of this.items) {
             if (save.version.expected_head_version_id !== versionId) continue;
-            await this.rewrite({ ...save, version: { ...save.version, parent_version_id, expected_head_version_id } });
+            await this.rewrite(idOf(save), (now) => ({ ...now, version: { ...now.version, parent_version_id, expected_head_version_id } }));
         }
-        await store.remove(versionId);
-        this.items = this.items.filter(({ save }) => idOf(save) !== versionId);
+        await this.inRewrite(async () => {
+            await store.remove(versionId);
+            this.items = this.items.filter(({ save }) => idOf(save) !== versionId);
+        });
     }
 
     /** Stops sending, when the app quits. What is left is sent at the next start. */
@@ -212,6 +222,7 @@ export class SaveQueue {
         this.nudge();
         // The saves being copied are kept whole.
         await this.lastTurn;
+        await this.lastRewrite;
         await Promise.race([this.loop, sleep(QUIT_WAIT_MS, undefined, { ref: false })]);
     }
 
@@ -278,8 +289,7 @@ export class SaveQueue {
         signal.throwIfAborted();
         try {
             const onProgress = (done: number, total: number) => this.change(id, { progress: { done, total } });
-            const version = await sendSave(save, { api, store, signal, onProgress });
-            this.items = this.items.filter((item) => idOf(item.save) !== id);
+            const version = await this.finish(await sendSave(save, { api, store, signal, onProgress }), api);
             this.notify();
             onSent?.({ save, version });
         } catch (error) {
@@ -290,14 +300,42 @@ export class SaveQueue {
         }
     }
 
+    /** The version exists: gives it the message added since, if there is one, and forgets the local copy. */
+    private async finish(sent: Version, api: SignedIn["api"]): Promise<Version> {
+        const id = sent.id;
+        let version = sent;
+        let message = sent.message;
+        while (!(await this.forgetSent(id, message))) {
+            message = this.find(id)?.save.version.message ?? null;
+            try {
+                version = await api.updateMessage(id, message);
+            } catch (error) {
+                if (canRetry(error)) throw error;
+                // The version was deleted meanwhile, or isn't the user's any more: nothing left to write on.
+                console.error("Couldn't change the message of a version just sent:", error);
+            }
+        }
+        return version;
+    }
+
+    /** false: the save was given another message than the version's. */
+    private forgetSent(versionId: string, message: string | null): Promise<boolean> {
+        return this.inRewrite(async () => {
+            const save = this.find(versionId)?.save;
+            if (save?.message_changed && save.version.message !== message) return false;
+            // A leftover record is only sent again, to no effect.
+            await this.options.store.remove(versionId).catch((error: unknown) => console.error("Couldn't forget a finished save:", error));
+            this.items = this.items.filter((item) => idOf(item.save) !== versionId);
+            return true;
+        });
+    }
+
     private afterFailure(id: string, error: unknown): Partial<Item> {
         const failures = (this.find(id)?.failures ?? 0) + 1;
         const isKnown = error instanceof ApiError || error instanceof SaveError || error instanceof BranchRefused;
         const problem = isKnown ? error.message : "Something went wrong while sending this save.";
         if (!isKnown) console.error("Couldn't send a save:", error);
-        // Signed out: the next sign-in wakes the queue.
-        const canRetry = error instanceof ApiError && (error.retryable || error.kind === "signed_out");
-        if (!canRetry) return { state: "failed", problem, progress: null, failures, isBranchRefused: error instanceof BranchRefused };
+        if (!canRetry(error)) return { state: "failed", problem, progress: null, failures, isBranchRefused: error instanceof BranchRefused };
         const { retryDelays = RETRY_DELAYS_MS } = this.options;
         const delay = retryDelays[Math.min(failures, retryDelays.length) - 1] ?? 0;
         return { state: "waiting", problem, progress: null, failures, retryAt: Date.now() + delay };
@@ -311,7 +349,7 @@ export class SaveQueue {
         const names = this.items.flatMap(({ save }) => (save.own_branch ? [save.own_branch.name] : []));
         const name = made?.name ?? newBranchName(refused, branches, names);
         const save = { ...refused, own_branch: { name, id: null } };
-        if (!made) await this.rewrite(save);
+        if (!made) await this.rewrite(idOf(save), (now) => ({ ...now, own_branch: { name, id: null } }));
         const branch = made ?? (await createOwnBranch(api, save, name));
 
         // Not while a save is being made: it could build on this one.
@@ -319,11 +357,15 @@ export class SaveQueue {
             const moved = this.buildingOn(idOf(save)).map((item) => item.save);
             const ids = new Set([save, ...moved].map(idOf));
             // The refused save last: if a crash comes first, it is refused again, and all this done again.
-            for (const other of moved) await this.rewrite({ ...other, branch_id: branch.id });
+            for (const other of moved) await this.rewrite(idOf(other), (now) => ({ ...now, branch_id: branch.id }));
             await workingCopies.update((copy) => (ids.has(copy.version_id ?? "") ? { ...copy, branch_id: branch.id } : copy));
             const start = branch.start_version_id;
-            const version = { ...save.version, parent_version_id: start, expected_head_version_id: start };
-            await this.rewrite({ ...save, branch_id: branch.id, own_branch: { name, id: branch.id }, version });
+            await this.rewrite(idOf(save), (now) => ({
+                ...now,
+                branch_id: branch.id,
+                own_branch: { name, id: branch.id },
+                version: { ...now.version, parent_version_id: start, expected_head_version_id: start },
+            }));
         });
     }
 
@@ -333,9 +375,23 @@ export class SaveQueue {
         return next.flatMap((item) => [item, ...this.buildingOn(idOf(item.save))]);
     }
 
-    private async rewrite(save: Save): Promise<void> {
-        await this.options.store.update(save);
-        this.change(idOf(save), { save });
+    /** Changes a save still in the queue, as it is by then. false: it no longer is. */
+    private rewrite(versionId: string, change: (save: Save) => Save): Promise<boolean> {
+        return this.inRewrite(async () => {
+            const item = this.find(versionId);
+            if (!item) return false;
+            const save = change(item.save);
+            await this.options.store.update(save);
+            this.change(versionId, { save });
+            return true;
+        });
+    }
+
+    /** One at a time, or one change would undo another. Never waits for a turn. */
+    private inRewrite<T>(task: () => Promise<T>): Promise<T> {
+        const rewrite = this.lastRewrite.then(task);
+        this.lastRewrite = rewrite.catch(() => undefined);
+        return rewrite;
     }
 
     private find(versionId: string): Item | undefined {

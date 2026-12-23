@@ -29,6 +29,8 @@ const saveSchema = z.object({
         message: z.string().nullable(),
         manifest: manifestSchema,
     }),
+    /** The message was given after the save: the version can exist already, with another one. */
+    message_changed: z.boolean().default(false),
     /** The version's files that come from outside the project's folder, and where from. */
     outside: z.array(z.object({ path: manifestPathSchema, source: z.string() })),
     /** Whether the user agreed to upload those. */
