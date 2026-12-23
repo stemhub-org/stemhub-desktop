@@ -110,6 +110,10 @@ The [installers workflow](.github/workflows/installers.yml) makes both on GitHub
 - **`src/shared/appId.ts`** says who the app is for both systems. Changing it makes another app, without the first one's permissions.
 - **Icons**: `build/icon-mac.png` and `build/icon-win.png` are `stemhub/frontend/app/icon.svg` at 1024 pixels, with the margin macOS wants on the first.
 
+## Test with FL Studio on Windows
+
+No automatic check has FL Studio: [docs/windows-test.md](docs/windows-test.md) lists what to try by hand before a release.
+
 ## Test against a real backend
 
 The `backend.test.ts` files (in `src/main/`) run against a real backend. They create accounts and projects there, so use a throwaway one:
