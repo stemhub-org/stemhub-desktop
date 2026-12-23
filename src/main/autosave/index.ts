@@ -5,5 +5,5 @@
  * - `seenMark`: until when the saves were dealt with, for the ones made with the app closed
  */
 export { AutoSave, isCheckedAtStart, type AutoSaved, type AutoSaveOptions, type PendingFile } from "./autoSave";
-export type { Candidate } from "./match";
+export { mainOf, projectNameFor, type Candidate } from "./match";
 export { SeenMark } from "./seenMark";

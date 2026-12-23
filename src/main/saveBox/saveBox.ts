@@ -7,6 +7,7 @@ import type { PanelWindow } from "../panelWindow";
 import { isAppUrl } from "../routes";
 import type { Save, Sent } from "../saves";
 import { MAX_MESSAGE_LENGTH, SAVE_BOX_CHANNELS, type SavedVersion } from "../../shared/saveBox";
+import type { AfterSave } from "../../shared/settings";
 import { fileNameOf } from "../versionNames";
 
 /** An older save, found at the start or that had to wait, isn't what the user is doing. */
@@ -17,7 +18,6 @@ interface BoxEvent {
     senderFrame: { url: string } | null;
 }
 
-
 export interface SaveBoxOptions {
     ipc: {
         handle(channel: string, listener: (event: BoxEvent, ...args: unknown[]) => unknown): unknown;
@@ -26,6 +26,8 @@ export interface SaveBoxOptions {
     appOrigin: string;
     openWindow: (onClosed: () => void) => PanelWindow;
     core: Pick<Core, "nameOf" | "setMessage">;
+    /** As the user chose. */
+    afterSave: () => AfterSave;
 }
 
 export interface SaveBox {
@@ -33,9 +35,11 @@ export interface SaveBox {
     sent(sent: Sent): void;
     /** Opens it on a version, with the keyboard: the user asked to write its message. */
     ask(version: Pick<SavedVersion, "versionId" | "projectName" | "number" | "message">): void;
+    /** Another user signs in, or nobody: it was the one before's. */
+    forget(): void;
 }
 
-export function serveSaveBox({ ipc, appOrigin, openWindow, core }: SaveBoxOptions): SaveBox {
+export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave }: SaveBoxOptions): SaveBox {
     let version: SavedVersion | null = null;
     let window: PanelWindow | null = null;
     let asks = 0;
@@ -50,14 +54,14 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core }: SaveBoxOption
         });
         window.send(SAVE_BOX_CHANNELS.show, next);
     };
-    const showSave = (save: Save, ownBranch: string | null) => {
+    const showSave = (save: Save, ownBranch: SavedVersion["ownBranch"], asked: number | null) => {
         const shown: SavedVersion = {
             versionId: save.version.version_id,
             projectName: fileNameOf(save.project_file),
             number: null,
             ownBranch,
             message: save.version.message,
-            asked: null,
+            asked,
         };
         show(shown);
         // It can take a moment, or never come offline: the box doesn't wait for it.
@@ -89,21 +93,31 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core }: SaveBoxOption
     });
 
     return {
+        forget() {
+            untold = null;
+            version = null;
+            window?.close();
+        },
         ask(wanted) {
             show({ ...wanted, ownBranch: null, asked: (asks += 1) });
             window?.focus();
         },
         saved({ save, savedAt }) {
             if (Date.now() - savedAt > RECENT_MS) return;
-            showSave(save, null);
+            const wanted = afterSave();
+            if (wanted === "nothing") return;
+            showSave(save, null, wanted === "ask" ? (asks += 1) : null);
+            if (wanted === "ask") window?.focus();
         },
         sent({ save }) {
             if (save.own_branch) untold = save.own_branch;
             if (!untold || untold.id !== save.branch_id) return;
             // Told even if the box is gone. While it shows another save, this waits for the next one sent to that branch.
             if (version && version.versionId !== save.version.version_id) return;
-            showSave(save, untold.name);
+            const { name, from } = untold;
             untold = null;
+            // The user may be writing in it.
+            showSave(save, { name, from }, version?.asked ?? null);
         },
     };
 }

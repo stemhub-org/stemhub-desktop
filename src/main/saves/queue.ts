@@ -5,6 +5,7 @@ import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { Version } from "../api/schemas";
 import { sha256OfFile } from "../files/disk";
+import { pathKey } from "../files/manifest";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
 import { BranchRefused, SaveError } from "./errors";
 import { createOwnBranch, findOwnBranch, newBranchName } from "./newBranch";
@@ -65,6 +66,16 @@ export interface NewSave {
     message: string | null;
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
+}
+
+interface ProjectMove {
+    account: string;
+    goneId: string;
+    projectId: string;
+    branchId: string;
+    /** The one that gets a version as it is. */
+    file: string;
+    unsent: number;
 }
 
 interface Item extends QueuedSave {
@@ -137,8 +148,8 @@ export class SaveQueue {
             const prepared = await prepareSave(request, { store, documents, sharedFolders, signal, onProgress });
             this.items = [...this.items, toItem(prepared.save)];
             // Stopped while it was copied: it stays so.
-            const { stopped } = workingCopies.find(projectFile) ?? copy;
-            await workingCopies.set({ ...holding(copy, prepared.save), ...(stopped !== undefined && { stopped }) });
+            const { stopped, split_from } = workingCopies.find(projectFile) ?? copy;
+            await workingCopies.set({ ...holding(copy, prepared.save), ...(stopped !== undefined && { stopped }), split_from });
             this.nudge();
             return prepared;
         });
@@ -151,7 +162,29 @@ export class SaveQueue {
             const { workingCopies } = this.options;
             const copy = workingCopies.find(file);
             if (copy?.version_id !== versionId) return false;
-            await workingCopies.set({ ...copy, branch_id: branchId, version_id: sameId });
+            const { split_from: _split, ...kept } = copy;
+            await workingCopies.set({ ...kept, branch_id: branchId, version_id: sameId });
+            return true;
+        });
+    }
+
+    /** The files of a project that is gone go on with another. Its saves not sent were for it alone: they are forgotten,
+     * `unsent` at most. false: there are more by now, and nothing changed. */
+    async moveToProject({ account, goneId, projectId, branchId, file, unsent }: ProjectMove): Promise<boolean> {
+        const isLeft = ({ save }: Item) => save.account === account && save.project_id === goneId;
+        // Not while one is being saved: that version would bring the old project back.
+        return this.inTurn(async () => {
+            const { workingCopies } = this.options;
+            const left = this.items.filter(isLeft).map(({ save }) => idOf(save));
+            if (left.length > unsent || workingCopies.find(file)?.project_id !== goneId) return false;
+            if (left.includes(this.current?.id ?? "")) this.current?.cancel.abort();
+            for (const id of left) await this.forget(id);
+            await workingCopies.update((copy) => {
+                if (copy.account !== account || copy.project_id !== goneId) return copy;
+                const { split_from: _split, ...kept } = copy;
+                // The others only get a version once they change.
+                return { ...kept, project_id: projectId, branch_id: branchId, version_id: null, ...(pathKey(copy.file) === pathKey(file) && { sha256: null }) };
+            });
             return true;
         });
     }
@@ -362,8 +395,9 @@ export class SaveQueue {
         const made = findOwnBranch(refused, branches);
         const names = this.items.flatMap(({ save }) => (save.own_branch ? [save.own_branch.name] : []));
         const name = made?.name ?? newBranchName(refused, branches, names);
-        const save = { ...refused, own_branch: { name, id: null } };
-        if (!made) await this.rewrite(idOf(save), (now) => ({ ...now, own_branch: { name, id: null } }));
+        const from = branches.find(({ id }) => id === refused.branch_id)?.name ?? null;
+        const save = { ...refused, own_branch: { name, id: null, from } };
+        if (!made) await this.rewrite(idOf(save), (now) => ({ ...now, own_branch: save.own_branch }));
         const branch = made ?? (await createOwnBranch(api, save, name));
 
         // Not while a save is being made: it could build on this one.
@@ -372,12 +406,13 @@ export class SaveQueue {
             const ids = new Set([save, ...moved].map(idOf));
             // The refused save last: if a crash comes first, it is refused again, and all this done again.
             for (const other of moved) await this.rewrite(idOf(other), (now) => ({ ...now, branch_id: branch.id }));
-            await workingCopies.update((copy) => (ids.has(copy.version_id ?? "") ? { ...copy, branch_id: branch.id } : copy));
+            const split_from = from === null ? undefined : { branch_id: refused.branch_id, branch_name: from, name };
+            await workingCopies.update((copy) => (ids.has(copy.version_id ?? "") ? { ...copy, branch_id: branch.id, split_from } : copy));
             const start = branch.start_version_id;
             await this.rewrite(idOf(save), (now) => ({
                 ...now,
                 branch_id: branch.id,
-                own_branch: { name, id: branch.id },
+                own_branch: { name, id: branch.id, from },
                 version: { ...now.version, parent_version_id: start, expected_head_version_id: start },
             }));
         });

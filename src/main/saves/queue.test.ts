@@ -359,6 +359,51 @@ describe("SaveQueue", () => {
     });
 });
 
+describe("a project that is gone", () => {
+    const [NEW, NEW_MAIN] = [randomUUID(), randomUUID()];
+    const move = (unsent: number) => queue.moveToProject({ account: ME, goneId: PROJECT, projectId: NEW, branchId: NEW_MAIN, file, unsent });
+    const refuse = () => server.checkMissing.mockRejectedValue(new ApiError("refused", "Project not found", { status: 404 }));
+
+    it("leaves its files to a new one, without the versions it couldn't take", async () => {
+        await save("one");
+        await allSent();
+        const older = add("Old.flp", "old");
+        const theirs = add("Theirs.flp", "theirs");
+        const split_from = { branch_id: MAIN, branch_name: "main", name: "x" };
+        await copies.set({ ...copies.find(file)!, file: older, sha256: "y", split_from });
+        await copies.set({ ...copies.find(file)!, file: theirs, account: randomUUID() });
+        refuse();
+        await save("two");
+        await save("three");
+        await vi.waitFor(() => expect(states()[0]).toEqual(["two", "failed"]));
+        expect(await move(1)).toBe(false);
+        expect(states()).toHaveLength(2);
+        expect(await move(2)).toBe(true);
+        expect(states()).toEqual([]);
+        const now = { project_id: NEW, branch_id: NEW_MAIN, version_id: null };
+        expect(copies.find(file)).toMatchObject({ ...now, sha256: null });
+        expect(copies.find(older)).toMatchObject({ ...now, sha256: "y" });
+        expect(copies.find(older)?.split_from).toBeUndefined();
+        expect(copies.find(theirs)?.project_id).toBe(PROJECT);
+        // The same contents: they are its first version.
+        const { save: first } = await queue.save({ projectFile: file, message: null });
+        expect(first).toMatchObject({ project_id: NEW, branch_id: NEW_MAIN, version: { parent_version_id: null } });
+    });
+
+    it("isn't brought back by a save being copied, or sent", async () => {
+        await save("one");
+        await allSent();
+        server.checkMissing.mockImplementation((_project, _sha256s, signal?: AbortSignal) => new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason as Error))));
+        const saving = save("two");
+        const moving = move(1);
+        await saving;
+        expect(await moving).toBe(true);
+        expect(copies.find(file)).toMatchObject({ project_id: NEW, version_id: null });
+        expect(states()).toEqual([]);
+        expect(await move(0)).toBe(false);
+    });
+});
+
 describe("a save on an outdated version", () => {
     const NAME = /^main \d{4}-\d\d-\d\d \d\d\.\d\d$/;
     const ownBranch = () => [...server.branches.entries()].find(([id]) => id !== MAIN)!;
@@ -377,8 +422,8 @@ describe("a save on an outdated version", () => {
         expect(start).toBe(first);
         expect(server.messagesOf(id)).toEqual(["two", "three"]);
         expect(server.messagesOf(MAIN)).toEqual(["one", "theirs"]);
-        expect(copies.find(file)).toMatchObject({ branch_id: id, version_id: server.headOf(id) });
-        expect(onSent.mock.calls[1]![0].save.own_branch).toEqual({ name, id });
+        expect(copies.find(file)).toMatchObject({ branch_id: id, version_id: server.headOf(id), split_from: { branch_id: MAIN, branch_name: "main", name } });
+        expect(onSent.mock.calls[1]![0].save.own_branch).toEqual({ name, id, from: "main" });
         await save("four");
         await allSent();
         expect(server.messagesOf(id)).toEqual(["two", "three", "four"]);
@@ -414,6 +459,7 @@ describe("a save on an outdated version", () => {
         const [id, { name, start }] = ownBranch();
         expect(name).toMatch(/^Save /);
         expect(start).toBeNull();
+        expect(copies.find(file)?.split_from).toBeUndefined();
         expect(server.messagesOf(id)).toEqual(["two"]);
     });
 

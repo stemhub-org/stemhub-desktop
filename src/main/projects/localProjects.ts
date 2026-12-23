@@ -12,6 +12,7 @@ import type { QueuedSave, SaveQueue, Sent } from "../saves";
 import type { VersionNames } from "../versionNames";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
 import { startBranch } from "./branches";
+import { NewProjects } from "./newProject";
 import { presenceOf, type Presence } from "./presence";
 import { projectCards, type Card } from "./projectCards";
 import { ProjectRestores, samplesWarning, type ProjectRestoresOptions } from "./projectRestores";
@@ -30,11 +31,11 @@ export interface Dialogs {
 
 export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "restore" | "applications"> {
     workingCopies: WorkingCopies;
-    queue: Pick<SaveQueue, "list" | "approve" | "retry" | "discard" | "moveToBranch">;
+    queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject">;
     autoSave: Pick<AutoSave, "list" | "answer" | "saved">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
-    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
+    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
     knownAccount: () => string | null;
     setMessage: (versionId: string, message: string | null) => Promise<void>;
     /** Looks at the folders to follow again. */
@@ -42,6 +43,8 @@ export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "rest
     /** The user's own folder. */
     home: string;
     onChange: () => void;
+    /** StemHub answers again: what waits can be tried at once. */
+    onBack: () => void;
 }
 
 export class LocalProjects {
@@ -53,10 +56,13 @@ export class LocalProjects {
     /** Those changed since the app started. */
     private readonly messages = new Map<string, { account: string; message: string | null }>();
 
+    private readonly newProjects: NewProjects;
+
     constructor(private readonly options: LocalProjectsOptions) {
-        const { signedIn, workingCopies, onChange } = options;
+        const { signedIn, workingCopies, onChange, onBack } = options;
+        this.newProjects = new NewProjects(options.queue);
         this.restores = new ProjectRestores({ ...options, refresh: () => this.refresh() });
-        this.server = new ServerView({ signedIn, copies: () => workingCopies.list(), onChange });
+        this.server = new ServerView({ signedIn, copies: () => workingCopies.list(), onChange, onBack });
     }
 
     /** As far as is known now. `refresh` asks StemHub. */
@@ -158,6 +164,10 @@ export class LocalProjects {
                 return this.restoreLatest(action.projectId);
             case "cancel_restore":
                 return this.restores.cancel(action.projectId);
+            case "seen_own_branch":
+                return this.seenOwnBranch(action.projectId);
+            case "new_project":
+                return this.newProject(action.file, action.unsent);
             case "approve":
             case "retry":
             case "discard":
@@ -202,6 +212,26 @@ export class LocalProjects {
         await replaceMain(asked, account, this.copiesOf(account), api, queue).finally(() => this.refresh());
     }
 
+    private async seenOwnBranch(projectId: string): Promise<void> {
+        const account = this.account();
+        await this.options.workingCopies.update((copy) => {
+            const { split_from: _split, ...seen } = copy;
+            return copy.account === account && copy.project_id === projectId ? seen : copy;
+        });
+    }
+
+    private async newProject(file: string, unsent: number): Promise<void> {
+        const { api } = await this.options.signedIn();
+        const { project_id: goneId } = this.copyOf(file);
+        if (!(await this.isThere(file))) throw new Refused(`${basename(file)} isn't there. Find it first.`);
+        const copy = this.copyOf(file);
+        // Asked twice: it is done.
+        if (copy.project_id !== goneId) return;
+        await this.newProjects.make(copy, unsent, api).finally(() => this.refresh());
+    }
+
+    private readonly isThere = async (file: string): Promise<boolean> => (await this.drives.ask(file, () => stat(file).then((stats) => stats.isFile(), () => false))) === true;
+
     /** What restoring a version would do, or why it can't be. */
     async planRestore(version: RestoreRequested): Promise<RestorePlan | { problem: string }> {
         return this.restores.plan(version).catch((error: unknown) => ({ problem: problemOf(error, "plan a restore") }));
@@ -229,8 +259,7 @@ export class LocalProjects {
         if (!isFollowed) return;
         // What was saved meanwhile, except after a version they discarded: only their DAW sends that again.
         for (const copy of files.filter(isCheckedAtStart)) {
-            const isThere = await this.drives.ask(copy.file, () => stat(copy.file).then((stats) => stats.isFile(), () => false));
-            if (isThere) autoSave.saved(copy.file, Date.now());
+            if (await this.isThere(copy.file)) autoSave.saved(copy.file, Date.now());
         }
     }
 

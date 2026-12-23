@@ -165,6 +165,17 @@ describe("the auto-save panel", () => {
         expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
     });
 
+    it("tells what isn't on StemHub yet, and leads to the settings", async () => {
+        const waiting = ["a", "b"].map((versionId) => ({ versionId, projectId: "p", branchId: "b", message: null, savedAt: "", dawName: "", fileName: "" }));
+        window.stemhub.projects = { ...window.stemhub.projects, read: async () => ({ cards: [], elsewhere: [], files: [], waiting, messages: {}, folders: [], isChecked: true, problem: "Can't reach the StemHub server." }) };
+        const { where } = await open("/dashboard");
+        await click("Auto-save on");
+        expect(screen.getByText("2 versions, safe on this computer. Can't reach the StemHub server.")).toBeTruthy();
+        await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Settings" })));
+        expect(where()).toBe("/local/settings");
+        expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
+    });
+
     it("has no last save yet", async () => {
         await open("/local");
         await click("Auto-save on");

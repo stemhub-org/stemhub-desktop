@@ -67,13 +67,14 @@ describe("the Local home", () => {
         const view = await open({});
         expect(refresh).toHaveBeenCalledOnce();
         fireEvent.focus(window);
+        fireEvent(window, new Event("online"));
         await vi.advanceTimersByTimeAsync(60_000);
-        expect(refresh).toHaveBeenCalledTimes(3);
+        expect(refresh).toHaveBeenCalledTimes(4);
         view.unmount();
         expect(stop).toHaveBeenCalledOnce();
         fireEvent.focus(window);
         await vi.advanceTimersByTimeAsync(60_000);
-        expect(refresh).toHaveBeenCalledTimes(3);
+        expect(refresh).toHaveBeenCalledTimes(4);
         vi.useRealTimers();
     });
 
@@ -147,7 +148,8 @@ describe("a project's card", () => {
         ["Versioning stopped", { kind: "stopped" }, ["Start again"]],
         ["Restored copy", { kind: "restored_copy" }, [FL]],
         ["Copy to listen to", { kind: "listen_only" }, ["Restore to this computer", FL]],
-        ["No longer on StemHub", { kind: "gone" }, [FL]],
+        ["No longer on StemHub", { kind: "gone", unsent: 0 }, ["Make it a new project", FL]],
+        ["On a branch of its own", { kind: "own_branch", name: "main 2", from: "main", fromId: "m" }, ["Got it", FL]],
         ["Branch deleted", { kind: "branch_gone" }, [FL]],
         ["No version yet", { kind: "empty" }, [FL]],
         ["New project · Uploaded", { kind: "new_project" }, ["Stop versioning", FL]],
@@ -175,7 +177,7 @@ describe("a project's card", () => {
     it("asks which project a file belongs to", async () => {
         const stranger = { id: "/Music/Late.flp", projectId: null, name: "Late", file: "/Music/Late.flp" };
         await open({ cards: [card({ kind: "unsure", candidates }, stranger), card({ kind: "unsure", candidates: [] }, { ...stranger, id: "/b.flp", file: "/b.flp", name: "B" })] });
-        expect(screen.queryByRole("link")).toBeNull();
+        expect(screen.getAllByRole("link").map(({ textContent }) => textContent)).toEqual(["Settings"]);
         await click("Add to Late Night");
         expect(doIt).toHaveBeenLastCalledWith({ type: "answer", file: "/Music/Late.flp", projectId: "p7" });
         expect(screen.getByText("It was saved while StemHub was closed.")).toBeTruthy();
@@ -201,5 +203,20 @@ describe("a project's card", () => {
         await click("Discard it");
         await click("Discard");
         expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "discard", versionId: "v3" });
+    });
+
+    it("makes a new project from one that is gone, telling first what is lost", async () => {
+        const view = await open({ cards: [card({ kind: "gone", unsent: 0 })] });
+        await click("Make it a new project");
+        expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "new_project", file: "/Music/Song.flp", unsent: 0 });
+        view.unmount();
+        doIt.mockClear();
+        await open({ cards: [card({ kind: "gone", unsent: 2 })] });
+        expect(screen.getByText(/Your last 2 versions couldn't be sent/)).toBeTruthy();
+        await click("Make it a new project");
+        expect(within(screen.getByRole("dialog")).getByText(/The 2 versions that couldn't be sent.* discarded/)).toBeTruthy();
+        expect(doIt).not.toHaveBeenCalled();
+        await click("Make it");
+        expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "new_project", file: "/Music/Song.flp", unsent: 2 });
     });
 });

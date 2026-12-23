@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { PROJECTS_CHANNELS } from "../shared/projects";
+import { SETTINGS_CHANNELS } from "../shared/settings";
 import { FRAME_CHANNELS, OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type StemhubBridge } from "../shared/bridge";
 
 const electron = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ let session: StemhubBridge["session"];
 let onOpenPage: StemhubBridge["onOpenPage"];
 let frame: StemhubBridge["frame"];
 let projects: StemhubBridge["projects"];
+let settings: StemhubBridge["settings"];
 beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
@@ -20,7 +22,7 @@ beforeEach(async () => {
     await import("./index");
     const [name, bridge] = electron.contextBridge.exposeInMainWorld.mock.calls[0] as [string, StemhubBridge];
     expect(name).toBe("stemhub");
-    ({ session, onOpenPage, frame, projects } = bridge);
+    ({ session, onOpenPage, frame, projects, settings } = bridge);
 });
 
 it("knows the session before the page runs", () => {
@@ -84,6 +86,22 @@ it("opens the projects of this computer to the Local home", async () => {
     const [channel, forward] = electron.ipcRenderer.on.mock.calls.at(-1) as [string, () => void];
     forward();
     expect(listener).toHaveBeenCalledExactlyOnceWith();
+    stop();
+    expect(electron.ipcRenderer.off).toHaveBeenLastCalledWith(channel, forward);
+});
+
+it("opens this computer's settings to their page", async () => {
+    electron.ipcRenderer.invoke.mockResolvedValueOnce(null);
+    expect(await settings.read()).toBeNull();
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(SETTINGS_CHANNELS.read);
+    settings.change({ afterSave: "ask" });
+    expect(electron.ipcRenderer.send).toHaveBeenLastCalledWith(SETTINGS_CHANNELS.change, { afterSave: "ask" });
+    const listener = vi.fn();
+    const stop = settings.onChange(listener);
+    const [channel, forward] = electron.ipcRenderer.on.mock.calls.at(-1) as [string, (event: unknown, now: unknown) => void];
+    expect(channel).toBe(SETTINGS_CHANNELS.changed);
+    forward({}, { afterSave: "ask" });
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ afterSave: "ask" });
     stop();
     expect(electron.ipcRenderer.off).toHaveBeenLastCalledWith(channel, forward);
 });

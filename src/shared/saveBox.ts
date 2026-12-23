@@ -16,8 +16,8 @@ export interface SavedVersion {
     projectName: string;
     /** null while it isn't known. */
     number: number | null;
-    /** The branch made for it, when someone else had saved on its own since. */
-    ownBranch: string | null;
+    /** The branch made for it, when it couldn't go on the one it was meant for: that one (`from`) had later versions, or is gone (null). */
+    ownBranch: { name: string; from: string | null } | null;
     /** The message it has already. */
     message: string | null;
     /** Which time the user asked to write one: the box takes the keyboard, and waits. null: they didn't. */

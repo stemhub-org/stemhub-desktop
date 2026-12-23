@@ -5,7 +5,7 @@ import { BrandFigure, Wordmark } from "@/app/components/BrandMark";
 import { formatTimeAgo } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import type { LocalProjects, ProjectCard } from "../../../shared/projects";
-import { HOMES, projectPath } from "../../modes";
+import { HOMES, projectPath, SETTINGS_PATHS } from "../../modes";
 import { faceOf } from "../cardFace";
 
 const LEDS = { active: "lime-marker", syncing: "bg-slate", failed: "bg-signal", idle: "bg-foreground-muted/40" };
@@ -19,7 +19,7 @@ function lineOf(card: ProjectCard, isLast: boolean, isChecked: boolean) {
     return { led: "active" as const, text: `${number === null ? "Saved" : `v${number} ·`} ${formatTimeAgo(savedAt)}` };
 }
 
-/** The projects on this computer, to go from one to another. */
+/** The projects on this computer, to go from one to another. `current`: a project's id, or "settings". */
 export function Sidebar({ projects, current }: { projects: LocalProjects | null; current: string }) {
     // Their files and copies are on their page; the files without a project, on the home.
     const cards = projects?.cards.filter(({ id, projectId }) => id === projectId) ?? [];
@@ -52,15 +52,14 @@ export function Sidebar({ projects, current }: { projects: LocalProjects | null;
             </ul>
             <SidebarLink to={HOMES.local} icon={<Plus size={14} aria-hidden="true" />}>All projects</SidebarLink>
             <span className="flex-1" />
-            {/* the website's, until the app has its own */}
-            <SidebarLink to="/dashboard/settings" icon={<Settings size={14} aria-hidden="true" />}>Settings</SidebarLink>
+            <SidebarLink to={SETTINGS_PATHS.local} isCurrent={current === "settings"} icon={<Settings size={14} aria-hidden="true" />}>Settings</SidebarLink>
         </nav>
     );
 }
 
-function SidebarLink({ to, icon, children }: { to: string; icon: ReactNode; children: ReactNode }) {
+function SidebarLink({ to, icon, isCurrent, children }: { to: string; icon: ReactNode; isCurrent?: boolean; children: ReactNode }) {
     return (
-        <Link to={to} className="relative flex shrink-0 items-center gap-2 px-2 py-3 caps-label text-foreground-muted focus-corners hover:text-foreground">
+        <Link to={to} aria-current={isCurrent ? "page" : undefined} className={cn("relative flex shrink-0 items-center gap-2 px-2 py-3 caps-label focus-corners hover:text-foreground", isCurrent ? "text-foreground" : "text-foreground-muted")}>
             {icon}
             {children}
         </Link>

@@ -114,7 +114,10 @@ function stateOf(main: WorkingCopy, copies: readonly WorkingCopy[], known: Known
     const { project_id: projectId } = main;
     const restoring = known.restoring.get(projectId);
     if (restoring) return { kind: "restoring", ...restoring };
-    const refused = refusedIn(known.queued.filter(({ save }) => save.project_id === projectId));
+    const queued = known.queued.filter(({ save }) => save.project_id === projectId);
+    const refused = refusedIn(queued);
+    // Sending it again wouldn't help.
+    if (refused?.kind === "refused" && isFollowed(main) && isThere(known)(main) && known.server?.projects.every(({ id }) => id !== projectId)) return { kind: "gone", unsent: queued.length };
     if (refused) return refused;
     if (!isThere(known)(main)) return { kind: "missing", drive: known.presence.get(main.file)?.drive ?? null, folder: known.labelOf(dirname(main.file)) };
     const unsent = unsentOf(copies, known);
@@ -151,10 +154,11 @@ function comparedOf(main: WorkingCopy, known: Known): ProjectState {
     const project = server.projects.find(({ id }) => id === main.project_id);
     const head = server.heads.get(main.branch_id);
     // One made since StemHub was asked is only known by its version, or not yet.
-    if (head === undefined) return { kind: project || main.version_id === null ? "unchecked" : "gone" };
+    if (head === undefined) return project || main.version_id === null ? { kind: "unchecked" } : { kind: "gone", unsent: 0 };
     if (head === "gone") return { kind: "branch_gone" };
     if (head === null) return { kind: "empty" };
     if (head.versionId !== main.version_id) return { kind: "newer", author: head.author?.name ?? null, isMine: head.author?.id === account };
+    if (main.split_from) return { kind: "own_branch", name: main.split_from.name, from: main.split_from.branch_name, fromId: main.split_from.branch_id };
     const isNew = head.isFirst && head.branchId === main.branch_id && head.author?.id === account && (project?.owner_id ?? account) === account && now - Date.parse(head.savedAt) < NEW_MS;
     return { kind: isNew ? "new_project" : "up_to_date" };
 }

@@ -63,7 +63,6 @@ describe("a project's state", () => {
         ["unchecked", server({})],
         ["empty", server({ main: null })],
         ["branch_gone", server({ main: "gone" })],
-        ["gone", { ...server({}), projects: [] }],
     ])("is %s when StemHub says so little", (kind, known) => expect(states({ server: known })).toEqual([{ kind }]));
 
     it("never says that a project just made is gone, before its first version", () => {
@@ -92,6 +91,25 @@ describe("a project's state", () => {
         const file = "/music/song.flp";
         expect(states({ pending: [pending({ file })] })).toEqual([{ kind: "waiting", problem: null }]);
         expect(states({ pending: [pending({ file, problem: "The disk is full." })] })).toEqual([{ kind: "not_saved", problem: "The disk is full." }]);
+    });
+
+    it("says that its saves went on a branch of their own, until the user has seen it", () => {
+        const split_from = { branch_id: "old", branch_name: "main", name: "main 2026-12-22 14.05" };
+        const own = { kind: "own_branch", name: split_from.name, from: "main", fromId: "old" };
+        expect(states({ copies: [copy({ split_from })] })).toEqual([own]);
+        // What needs the user more, or is going on, comes first.
+        expect(states({ copies: [copy({ split_from })], server: server({ main: head({ versionId: "v9" }) }) })[0]!.kind).toBe("newer");
+        expect(states({ copies: [copy({ split_from, stopped: true })] })[0]!.kind).toBe("stopped");
+    });
+
+    it("says that it is gone rather than that its versions are refused", () => {
+        const away = { ...server({}), projects: [] };
+        const left = [queued({ state: "failed", problem: "Not found" }), queued({})];
+        expect(states({ queued: left, server: away })).toEqual([{ kind: "gone", unsent: 2 }]);
+        expect(states({ queued: left, server: away }, { "/Music/Song.flp": gone })[0]!.kind).toBe("refused");
+        expect(states({ queued: left })[0]!.kind).toBe("refused");
+        expect(states({ queued: left, server: away, copies: [copy({ stopped: true })] })[0]!.kind).toBe("refused");
+        expect(states({ server: away })).toEqual([{ kind: "gone", unsent: 0 }]);
     });
 
     it("says when the user stopped it", () => expect(states({ copies: [copy({ stopped: true })] })).toEqual([{ kind: "stopped" }]));

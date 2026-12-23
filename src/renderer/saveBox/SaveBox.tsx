@@ -30,7 +30,7 @@ export function SaveBox() {
     /** What the app wrote in the field, not the user. */
     const filled = useRef("");
     // Counted again from the start when there is something new to read.
-    const news = version && `${versionId} ${version.ownBranch} ${version.asked}`;
+    const news = version && `${versionId} ${version.ownBranch?.name} ${version.asked}`;
 
     // Not while a message is being added: the user has to know how it went for that version.
     useEffect(() => {
@@ -121,7 +121,7 @@ export function SaveBox() {
                 </div>
                 {version.ownBranch !== null && (
                     <p className="text-xs text-foreground-muted">
-                        Someone else saved meanwhile, so this version is on a new branch: <span className="text-foreground">{version.ownBranch}</span>
+                        {version.ownBranch.from === null ? "Its branch was deleted" : `${version.ownBranch.from} has later versions`}, so this one is on a new branch: <span className="text-foreground">{version.ownBranch.name}</span>
                     </p>
                 )}
                 {step === "added" ? (

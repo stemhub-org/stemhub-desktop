@@ -183,9 +183,11 @@ describe("the corner box's page", () => {
     it("tells that the version went on a new branch", async () => {
         await open();
         fireEvent.click(screen.getByRole("button", { name: "Close" }));
-        act(() => show({ ...V16, number: 1, ownBranch: "main-2" }));
+        act(() => show({ ...V16, number: 1, ownBranch: { name: "main-2", from: "main" } }));
         await pass(1_000);
         expect(close).not.toHaveBeenCalled();
-        expect(screen.getByText(/Someone else saved meanwhile/).textContent).toContain("main-2");
+        expect(screen.getByText(/main has later versions/).textContent).toContain("main-2");
+        act(() => show({ ...V16, number: 1, ownBranch: { name: "main-2", from: null } }));
+        expect(screen.getByText(/Its branch was deleted/)).toBeTruthy();
     });
 });

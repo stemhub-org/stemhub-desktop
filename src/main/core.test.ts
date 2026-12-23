@@ -213,6 +213,11 @@ describe("the app core", () => {
         await expect(core.setMessage(ids.version, "hi")).rejects.toMatchObject({ kind: "signed_out" });
         session.save("good", { remember: false });
         await core.setMessage(ids.version, "hi");
+        // Another user's, not sent yet: never as this one.
+        session.save("other", { remember: false });
+        await core.projects.refresh();
+        await expect(core.setMessage(save.version.version_id, "mine")).rejects.toMatchObject({ kind: "other_account" });
+        expect(core.queue.list()[0]?.save.version.message).toBe("808 slide");
         expect(requests).toHaveBeenCalledWith(`/versions/${ids.version}`);
         expect(onDescribed.mock.calls).toEqual([[save.version.version_id, "808 slide"], [ids.version, "hi"]]);
     });

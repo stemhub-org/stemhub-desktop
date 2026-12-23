@@ -1,6 +1,6 @@
 // A project of the user, with this computer's files: its branches, its versions, and what each one changed.
-import { useEffect, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { Zoom } from "@/app/projects/history/arrangement";
 import { ArrangementView, type HistoryLane, type HistoryVersion } from "@/app/projects/history/components/ArrangementView";
 import { BranchVersions } from "@/app/projects/history/components/BranchVersions";
@@ -14,11 +14,13 @@ import { errorMessage } from "@/lib/api";
 import { useCurrentUser } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { LocalProjects, ProjectCard, ProjectFile, ProjectState } from "../../../shared/projects";
+import { projectPath } from "../../modes";
 import { faceOf } from "../cardFace";
 import { NotUpToDate } from "../NotUpToDate";
 import { ActionButton, StateBody } from "../StateBody";
 import { ask, useAct, type Act } from "../useAct";
 import { useLocalProjects } from "../useLocalProjects";
+import { WithSidebar } from "../WithSidebar";
 import { BranchMenu } from "./BranchMenu";
 import { FilesHere } from "./FilesHere";
 import { fileHolding, fileOn, fileToMove, isWorkedOn } from "./files";
@@ -26,9 +28,9 @@ import { isStartGone, labelOf, lastOn, selectionOf, type Selection } from "./lan
 import { NewBranchDialog } from "./NewBranchDialog";
 import { ReplaceMain } from "./ReplaceMain";
 import { RestoreDialog, type RestoreFor } from "./RestoreDialog";
-import { Sidebar } from "./Sidebar";
 import { useProjectHistory, type ProjectHistory } from "./useProjectHistory";
 import { VersionDetail } from "./VersionDetail";
+import { WaitingVersions } from "./WaitingVersions";
 
 const ZOOMS = [
     { value: "days", label: "Days" },
@@ -42,13 +44,9 @@ export function LocalProject() {
     const { projectId = "" } = useParams();
     const projects = useLocalProjects();
     return (
-        <div className="grid h-full grid-cols-[14.5rem_minmax(0,1fr)]">
-            <Sidebar projects={projects} current={projectId} />
-            {/* another project starts anew, at its top */}
-            <div key={projectId} className="min-w-0 overflow-y-auto px-8 py-6">
-                {projects ? <Project projectId={projectId} projects={projects} /> : <LoadingSteps label="Loading the project" />}
-            </div>
-        </div>
+        <WithSidebar projects={projects} current={projectId}>
+            {projects ? <Project projectId={projectId} projects={projects} /> : <LoadingSteps label="Loading the project" />}
+        </WithSidebar>
     );
 }
 
@@ -93,6 +91,7 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
         tell("This project is being restored already. Wait for it to end, or cancel it.");
         setAsked((now) => without(now, "restore"), { replace: true });
     }, [isRefused, tell, setAsked]);
+    useFollowedFile(projectId, card?.file ?? null, projects.files);
     const name = history.name ?? card?.name ?? elsewhere?.name ?? "Project";
     const problem = projects.problem ?? (history.lanes !== null && history.error ? errorMessage(history.error) : null);
 
@@ -131,8 +130,9 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                 )}
             </header>
             {problem !== null && <NotUpToDate problem={problem} />}
-            <Notice state={restoring ?? card?.state ?? null} projectId={projectId} card={card} isChecked={projects.isChecked} act={act} />
+            <Notice state={restoring ?? card?.state ?? null} projectId={projectId} card={card} isChecked={projects.isChecked} act={act} onBranch={(id) => (lanes.some(({ branch }) => branch.id === id) ? () => pick("branch", id) : null)} />
             <History history={history} projectId={projectId} selection={selection} onPick={(id) => pick("version", id)} />
+            <WaitingVersions versions={waiting} isShown={history.lanes === null} />
             <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_21.25rem]">
                 <div className="min-w-0">{selection && <Selected history={history} selection={selection} files={files} onWriting={(id) => pick("version", id)} onRestore={isReady(shownVersion) ? (id) => askRestore("version", "version", id) : null} />}</div>
                 <div className="flex min-w-0 flex-col gap-5">
@@ -176,6 +176,21 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
     );
 }
 
+/** The project is made anew: the page goes with its file. */
+function useFollowedFile(projectId: string, current: string | null, files: readonly ProjectFile[]): void {
+    const navigate = useNavigate();
+    /** The one it had here, as last seen. */
+    const last = useRef<string | null>(null);
+    useEffect(() => {
+        if (files.some((file) => file.projectId === projectId)) {
+            last.current = current;
+            return;
+        }
+        const next = last.current === null ? undefined : files.find(({ file }) => file === last.current);
+        if (next) void navigate(projectPath(next.projectId), { replace: true });
+    }, [projectId, current, files, navigate]);
+}
+
 const without = (asked: URLSearchParams, name: string) => new URLSearchParams([...asked].filter(([key]) => key !== name));
 
 /** The restore the address asks for, so that the menu leads to it too: only once what it names is shown. */
@@ -207,18 +222,30 @@ function OpenButton({ selection: { lane, version }, files, act }: OpenProps) {
     return <ActionButton key={here.file} button={{ label: `Open in ${here.dawName}`, action: { type: "open", file: here.file }, variant: "secondary" }} act={act} />;
 }
 
+interface NoticeProps {
+    state: ProjectState | null;
+    projectId: string;
+    card: ProjectCard | null;
+    isChecked: boolean;
+    act: Act;
+    /** What shows a branch, or null when it isn't there. */
+    onBranch: (branchId: string) => (() => void) | null;
+}
+
 /** What is going on with the project, or needs the user. */
-function Notice({ state, projectId, card, isChecked, act }: { state: ProjectState | null; projectId: string; card: ProjectCard | null; isChecked: boolean; act: Act }) {
+function Notice({ state, projectId, card, isChecked, act, onBranch }: NoticeProps) {
     const missingSamples = card?.missingSamples ?? [];
     if (!state || (QUIET.has(state.kind) && missingSamples.length === 0)) return null;
     const shown = card ?? { id: projectId, projectId, name: "", file: "", dawName: null, version: null, missingSamples };
     const face = faceOf({ ...shown, state }, isChecked);
     // Opening is up there already, and stopping with the files.
     const buttons = face.buttons.filter(({ action }) => action.type !== "open" && action.type !== "stop");
+    const showOther = state.kind === "own_branch" ? onBranch(state.fromId) : null;
     return (
         <section aria-label="State" className={cn("flex flex-col items-start gap-3 border px-5 py-4", face.tone === "new" ? "border-slate" : "border-line")}>
             <StatusLed status={face.led} label={face.label} className={face.tone === "alert" ? "text-signal-text!" : undefined} />
             <StateBody face={{ ...face, buttons }} missingSamples={missingSamples} act={act} />
+            {showOther && state.kind === "own_branch" && <Button variant="secondary" size="sm" className="max-w-full" onClick={showOther}><span className="truncate">See {state.from}</span></Button>}
         </section>
     );
 }

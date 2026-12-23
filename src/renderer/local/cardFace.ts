@@ -9,7 +9,7 @@ export interface CardButton {
     action: ProjectAction;
     variant: "secondary" | "ghost" | "danger";
     /** Asked before doing it: it can't be undone. */
-    confirm?: { title: string; text: string };
+    confirm?: { title: string; text: string; button: string; cancel: string };
 }
 
 export interface CardFace {
@@ -27,14 +27,32 @@ const PROGRESS = (word: string, done: number, total: number) => (total > 0 ? `${
 const DISCARD = {
     title: "Discard this version?",
     text: "It is only on this computer: it can't be brought back. Your project file stays as it is.",
+    button: "Discard",
+    cancel: "Keep it",
 };
 
 const plain = (led: LedStatus, label: string, more: Partial<CardFace> = {}): CardFace => ({ led, label, tone: "plain", text: null, buttons: [], ...more });
 const alert = (label: string, more: Partial<CardFace>): CardFace => plain("failed", label, { tone: "alert", ...more });
 
+const unsentText = (count: number) => (count === 0 ? "" : count === 1 ? " Your last version couldn't be sent." : ` Your last ${count} versions couldn't be sent.`);
+
+const newProject = (file: string, unsent: number): CardButton => ({
+    label: "Make it a new project",
+    action: { type: "new_project", file, unsent },
+    variant: "secondary",
+    ...(unsent > 0 && {
+        confirm: {
+            title: "Make it a new project?",
+            text: `Its first version will be the project as it is now. ${unsent === 1 ? "The version that couldn't be sent is only on this computer: it" : `The ${unsent} versions that couldn't be sent are only on this computer: they`} will be discarded.`,
+            button: "Make it",
+            cancel: "Cancel",
+        },
+    }),
+});
+
 export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isChecked: boolean): CardFace {
     const open: CardButton[] = dawName === null ? [] : [{ label: `Open in ${dawName}`, action: { type: "open", file }, variant: "ghost" }];
-    const forProject = (type: "stop" | "resume" | "restore" | "cancel_restore", label: string, variant: CardButton["variant"] = "secondary"): CardButton[] =>
+    const forProject = (type: "stop" | "resume" | "restore" | "cancel_restore" | "seen_own_branch", label: string, variant: CardButton["variant"] = "secondary"): CardButton[] =>
         projectId === null ? [] : [{ label, action: { type, projectId }, variant }];
     const discard = (versionId: string, label: string): CardButton => ({ label, action: { type: "discard", versionId }, variant: "ghost", confirm: DISCARD });
 
@@ -78,7 +96,13 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
             // The project itself, when nothing else of it is here.
             return plain("idle", "Copy to listen to", { text: "StemHub saves no versions from it.", buttons: [...(id === projectId ? forProject("restore", "Restore to this computer") : []), ...open] });
         case "gone":
-            return alert("No longer on StemHub", { text: "It was deleted, or you no longer have access. Your file stays on this computer.", buttons: open });
+            return alert("No longer on StemHub", { text: `It was deleted, or you no longer have access. Your file stays on this computer.${unsentText(state.unsent)}`, buttons: [newProject(file, state.unsent), ...open] });
+        case "own_branch":
+            return plain("active", "On a branch of its own", {
+                tone: "new",
+                text: `${state.from} had later versions when you saved. Yours are safe on "${state.name}", and your next saves go there too.`,
+                buttons: [...forProject("seen_own_branch", "Got it"), ...open],
+            });
         case "branch_gone":
             return plain("idle", "Branch deleted", { text: "Your next save starts a new branch.", buttons: open });
         case "unchecked":
@@ -88,7 +112,10 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
         case "new_project":
             return plain("syncing", "New project · Uploaded", { tone: "new", buttons: [...forProject("stop", "Stop versioning"), ...open] });
         case "newer":
-            return plain("active", state.isMine ? "Newer version on StemHub" : `New version from ${state.author ?? "someone else"}`, { buttons: [...forProject("restore", "Restore to this computer"), ...open] });
+            return plain("active", state.isMine ? "Newer version on StemHub" : `New version from ${state.author ?? "someone else"}`, {
+                text: "If you save the file you have here first, it goes on a branch of its own.",
+                buttons: [...forProject("restore", "Restore to this computer"), ...open],
+            });
         case "up_to_date":
             return plain("idle", "Up to date", { buttons: open });
     }

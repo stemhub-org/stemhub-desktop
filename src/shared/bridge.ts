@@ -1,5 +1,6 @@
 // What the app's pages can ask the app core (src/preload exposes it as window.stemhub).
 import type { ProjectsBridge } from "./projects";
+import type { SettingsBridge } from "./settings";
 
 export const SESSION_CHANNELS = {
     read: "session:read",
@@ -39,6 +40,8 @@ export interface StemhubBridge {
     };
     /** For the Local home. */
     projects: ProjectsBridge;
+    /** For the Settings page. */
+    settings: SettingsBridge;
     session: {
         /** The signed-in user's access token, or null while signed out. */
         token(): string | null;

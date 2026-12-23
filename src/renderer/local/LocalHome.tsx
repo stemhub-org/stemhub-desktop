@@ -1,8 +1,9 @@
+import { Settings } from "lucide-react";
 import { Link } from "react-router";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
 import { StatusLed } from "@/components/ui/StatusLed";
 import type { LocalProjects } from "../../shared/projects";
-import { projectPath } from "../modes";
+import { projectPath, SETTINGS_PATHS } from "../modes";
 import { FolderBar } from "./FolderBar";
 import { NotUpToDate } from "./NotUpToDate";
 import { ProjectCard } from "./ProjectCard";
@@ -25,7 +26,13 @@ export function LocalHome() {
                     <p className="caps-label text-foreground-muted">{projects ? countOf(projects.cards.length) : "On this computer"}</p>
                     <h1 className="font-display text-figure leading-[0.95] font-extrabold tracking-[-0.03em] uppercase">Your projects</h1>
                 </div>
-                {projects && <FolderBar folders={projects.folders} act={act} />}
+                <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2.5">
+                    {projects && <FolderBar folders={projects.folders} act={act} />}
+                    <Link to={SETTINGS_PATHS.local} className="relative flex items-center gap-2 caps-label text-foreground-muted focus-corners hover:text-foreground">
+                        <Settings size={14} aria-hidden="true" />
+                        Settings
+                    </Link>
+                </div>
             </header>
             {projects ? <Projects projects={projects} act={act} /> : <LoadingSteps label="Looking for your projects" />}
         </div>

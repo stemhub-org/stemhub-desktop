@@ -14,6 +14,7 @@ import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
 import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, isAppUrl, rendererFile } from "./routes";
 import { BOX_WIDTH, boxBounds, serveSaveBox, type SaveBox } from "./saveBox";
 import { Session } from "./session";
+import { Preferences, serveSettings } from "./settings";
 import { serveSession } from "./sessionIpc";
 import { BUTTONS_HEIGHT, frameOptions, serveWindowFrame, type WindowFrame } from "./windowFrame";
 
@@ -156,7 +157,7 @@ const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
 function pathOf(target: MenuTarget): string | undefined {
     if (target.page === "project") return `/local/projects/${target.projectId}`;
     if (target.page === "restore") return `/local/projects/${target.projectId}?version=${target.versionId}&restore=version`;
-    return target.page === "settings" ? "/dashboard/settings" : undefined;
+    return target.page === "settings" ? "/local/settings" : undefined;
 }
 
 /** In the corner of the screen the user is on. */
@@ -199,6 +200,17 @@ function startCore(session: Session): void {
         () => opened && { pausedUntil: opened.autoSave.pausedUntil },
         (isPaused) => opened?.autoSave.pause(isPaused ? Date.now() + PAUSE_MS : null),
     );
+    const preferences = new Preferences(join(app.getPath("userData"), "settings.json"));
+    // Chosen in the menu too.
+    const login = {
+        ...LOGIN,
+        set(isOn: boolean) {
+            LOGIN.set(isOn);
+            settings.refresh();
+            menu?.refresh();
+        },
+    };
+    const settings = serveSettings({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, send: (channel, now) => mainWindow?.webContents.send(channel, now), preferences, login, appVersion: app.getVersion() });
     const projects = openProjects(() => opened?.projects ?? null);
     // Even if the rest fails to start: with no window open, it is the only way to the app.
     const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
@@ -236,13 +248,13 @@ function startCore(session: Session): void {
             projects.changed();
             const last = keepLastSave(core.nameOf, () => menu?.refresh());
             lastSave = last;
-            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: openBoxWindow });
+            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: openBoxWindow, afterSave: () => preferences.afterSave });
             menu = serveMenu({
                 ipc: ipcMain,
                 appOrigin: PAGES_ORIGIN,
                 core,
                 lastSave: last,
-                login: LOGIN,
+                login,
                 isSignedIn: () => session.token !== null,
                 openWindow: (onClosed) => openMenuWindow(shown, onClosed),
                 openApp: (target) => showWindow(pathOf(target)),
@@ -254,6 +266,7 @@ function startCore(session: Session): void {
             });
             session.onChange(() => {
                 last.clear();
+                box?.forget();
                 menu?.forget();
             });
         })

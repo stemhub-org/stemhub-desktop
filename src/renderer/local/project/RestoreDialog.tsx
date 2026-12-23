@@ -1,12 +1,12 @@
 // Brings a version back to this computer: where, and what for. The user's own files stay as they are.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch, History } from "lucide-react";
 import type { HistoryVersion } from "@/app/projects/history/components/ArrangementView";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Dialog } from "@/components/ui/Dialog";
-import { cn } from "@/lib/utils";
 import { branchNameFrom, type RestorePlan, type RestoreRequested, type RestoreThen } from "../../../shared/projects";
+import { Option } from "../Option";
 import type { Act } from "../useAct";
 import { BranchName, isNameFree, nameFrom } from "./BranchName";
 
@@ -105,13 +105,13 @@ export function RestoreDialog({ projectId, projectName, version: { entry, label 
                 {wanted === "switch" && <p className="text-sm break-words">Your files stay as they are. This branch comes in a folder of its own, and the saves you make there go on it.</p>}
                 {wanted !== "switch" && <fieldset className="flex min-w-0 flex-col gap-2">
                     <legend className="mb-2 caps-label text-foreground-muted">Then</legend>
-                    {isLatest && <Option isPicked={then === "continue"} onPick={() => setThen("continue")} title={`Keep working on ${branch.name}`} text="Your next saves go on this branch." />}
-                    <Option isPicked={then === "new_branch"} onPick={() => setThen("new_branch")} title="Keep working from it on a new branch">
+                    {isLatest && <Option group="then" isPicked={then === "continue"} onPick={() => setThen("continue")} title={`Keep working on ${branch.name}`} text="Your next saves go on this branch." />}
+                    <Option group="then" isPicked={then === "new_branch"} onPick={() => setThen("new_branch")} title="Keep working from it on a new branch">
                         {then === "new_branch" && (
                             <div className="pt-2.5"><BranchName name={name} names={branchNames} onChange={setName} onDone={restore} /></div>
                         )}
                     </Option>
-                    <Option isPicked={then === "listen"} onPick={() => setThen("listen")} title="Just listen or take a part from it" text="A copy to look at. StemHub saves no versions from it." />
+                    <Option group="then" isPicked={then === "listen"} onPick={() => setThen("listen")} title="Just listen or take a part from it" text="A copy to look at. StemHub saves no versions from it." />
                 </fieldset>}
                 {isOpened && plan?.openingHint && <p className="text-xs text-foreground-muted">{plan.openingHint}</p>}
             </div>
@@ -132,28 +132,4 @@ function usePlan({ projectId, versionId, number }: RestoreRequested) {
     useEffect(() => void ask(), [ask]);
     const isProblem = answer !== null && "problem" in answer;
     return { plan: isProblem ? null : answer, problem: isProblem ? answer.problem : null, ask };
-}
-
-function Option({ isPicked, onPick, title, text, children }: { isPicked: boolean; onPick: () => void; title: string; text?: string; children?: ReactNode }) {
-    return (
-        <div className={cn("border-[1.5px] px-4 py-3.5", isPicked ? "border-foreground bg-foreground/5" : "border-line")}>
-            <label className="flex cursor-pointer items-start gap-3">
-                <input
-                    type="radio"
-                    name="then"
-                    checked={isPicked}
-                    onChange={onPick}
-                    className={cn(
-                        "mt-px grid size-[18px] shrink-0 cursor-pointer appearance-none place-items-center rounded-full border-[1.5px] border-foreground/40 checked:border-foreground",
-                        "before:size-2 before:rounded-full checked:before:bg-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
-                    )}
-                />
-                <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-sm font-bold break-words">{title}</span>
-                    {text && <span className="text-xs text-foreground-muted">{text}</span>}
-                </span>
-            </label>
-            {children && <div className="pl-[30px]">{children}</div>}
-        </div>
-    );
 }

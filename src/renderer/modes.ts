@@ -4,6 +4,9 @@ export type Mode = "local" | "web";
 
 export const HOMES: Record<Mode, string> = { local: "/local", web: "/dashboard" };
 
+/** Local: the app on this computer. Web: the account. */
+export const SETTINGS_PATHS: Record<Mode, string> = { local: `${HOMES.local}/settings`, web: "/dashboard/settings" };
+
 /** A project's own page, on this computer. */
 export const projectPath = (projectId: string) => `${HOMES.local}/projects/${projectId}`;
 

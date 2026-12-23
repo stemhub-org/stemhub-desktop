@@ -1,5 +1,6 @@
 // What auto-save does, opened from the title bar: the last save, the folders it follows, and a pause.
-import { ChevronDown, Folder, Plus } from "lucide-react";
+import { ChevronDown, Folder, Plus, Settings } from "lucide-react";
+import { Link } from "react-router";
 import { DeviceScreen } from "@/components/ui/DeviceScreen";
 import { StatusLed } from "@/components/ui/StatusLed";
 import { formatTimeAgo } from "@/lib/time";
@@ -9,6 +10,8 @@ import type { LocalProjects } from "../../shared/projects";
 import { ActionButton } from "../local/StateBody";
 import { useAct } from "../local/useAct";
 import { useLocalProjects } from "../local/useLocalProjects";
+import { SETTINGS_PATHS } from "../modes";
+import { Switch } from "../Switch";
 import { timeOf } from "../timeOf";
 import { usePopover } from "../usePopover";
 import { useAutoSave } from "./useAutoSave";
@@ -30,7 +33,7 @@ export function AutoSave() {
                 <Light status={status} />
                 <ChevronDown size={14} aria-hidden="true" className={cn("text-foreground-muted", isOpen && "rotate-180")} />
             </button>
-            {isOpen && <Panel status={status} />}
+            {isOpen && <Panel status={status} onLeave={() => setIsOpen(false)} />}
         </div>
     );
 }
@@ -42,10 +45,11 @@ function Light({ status: { pausedUntil } }: { status: AutoSaveStatus }) {
 const TITLE = "caps-label text-foreground-muted";
 const PART = "flex flex-col items-start gap-2 border-b border-line px-4 py-3.5";
 
-function Panel({ status }: { status: AutoSaveStatus }) {
+function Panel({ status, onLeave }: { status: AutoSaveStatus; onLeave: () => void }) {
     const projects = useLocalProjects();
     const act = useAct();
     const last = lastSaveOf(projects?.cards ?? []);
+    const waiting = projects?.waiting.length ?? 0;
     const isPaused = status.pausedUntil !== null;
     return (
         <section aria-label="Auto-save" className="absolute top-[calc(100%+0.5rem)] right-0 flex w-80 flex-col border-[1.5px] border-foreground bg-background shadow-[5px_5px_0_var(--panel-shadow)]">
@@ -57,6 +61,12 @@ function Panel({ status }: { status: AutoSaveStatus }) {
                 <div className={PART}>
                     <h2 className={TITLE}>Last save</h2>
                     <DeviceScreen status={`${last.name}${last.number === null ? "" : ` · v${last.number}`}`} meta={formatTimeAgo(last.savedAt)} className="w-full px-3! py-2.5!" />
+                </div>
+            )}
+            {waiting > 0 && (
+                <div className={PART}>
+                    <h2 className={TITLE}>Not on StemHub yet</h2>
+                    <p className="text-[13px] text-foreground-muted">{waiting === 1 ? "1 version" : `${waiting} versions`}, safe on this computer. {projects?.problem}</p>
                 </div>
             )}
             {projects && (
@@ -74,12 +84,11 @@ function Panel({ status }: { status: AutoSaveStatus }) {
                     <ActionButton button={{ label: "Add folder", icon: <Plus size={12} aria-hidden="true" />, action: { type: "add_folder" }, variant: "ghost" }} act={act} />
                 </div>
             )}
-            <button type="button" role="switch" aria-checked={isPaused} onClick={() => window.stemhub.frame.pause(!isPaused)} className="flex items-center justify-between px-4 py-3.5 text-[13px] hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground">
-                Pause for 1 hour
-                <span aria-hidden="true" className={cn("flex h-[18px] w-8 items-center border-[1.5px] px-[2.5px]", isPaused ? "justify-end border-foreground" : "border-line")}>
-                    <span className={cn("size-2.5", isPaused ? "lime-marker" : "bg-foreground-muted")} />
-                </span>
-            </button>
+            <Switch label="Pause for 1 hour" isOn={isPaused} onChange={window.stemhub.frame.pause} className="border-b border-line text-[13px]" />
+            <Link to={SETTINGS_PATHS.local} onClick={onLeave} className="flex items-center gap-2 px-4 py-3.5 text-[13px] text-foreground-muted hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground">
+                <Settings size={14} aria-hidden="true" />
+                Settings
+            </Link>
         </section>
     );
 }

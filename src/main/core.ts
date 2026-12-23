@@ -11,7 +11,7 @@ import { isInside } from "./files/folderFiles";
 import { importPluginRecord, type ImportOptions } from "./pluginRecord";
 import { LocalProjects, WatchedFolders } from "./projects";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
-import { SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
+import { SaveError, SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
 import { refuseGoingOn, refuseTaken } from "./projects/branches";
 import type { Session } from "./session";
 import type { RestoreThen } from "../shared/projects";
@@ -142,6 +142,9 @@ export async function openCore(options: CoreOptions): Promise<Core> {
     };
     const setMessage: Core["setMessage"] = async (versionId, message) => {
         const text = message?.trim() || null;
+        const queued = queue.list().find(({ save }) => save.version.version_id === versionId);
+        const user = users.knownAccount();
+        if (queued && user !== null && queued.save.account !== user) throw new SaveError("other_account", "Another StemHub account saved this version.");
         if (!(await queue.describe(versionId, text))) {
             const { api: own } = await users.signedIn();
             await own.updateMessage(versionId, text);
@@ -162,6 +165,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         home: options.home,
         applications: options.applications,
         onChange: () => onChange?.(),
+        onBack: () => wake(),
     });
     projects = shown;
     plugin.start();

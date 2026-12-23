@@ -45,6 +45,8 @@ export class ServerView {
             signedIn: () => Promise<{ account: string; api: Api }>;
             copies: () => readonly WorkingCopy[];
             onChange: () => void;
+            /** StemHub answers again. */
+            onBack: () => void;
         },
     ) {}
 
@@ -77,7 +79,9 @@ export class ServerView {
             this.isAskedAgain = false;
             try {
                 await this.ask();
+                const wasAway = this.problem !== null;
                 this.problem = null;
+                if (wasAway) this.options.onBack();
             } catch (error) {
                 if (!(error instanceof ApiError)) console.error("Couldn't look at the projects on StemHub:", error);
                 this.problem = error instanceof ApiError ? error.message : "Something went wrong while looking at your projects on StemHub.";

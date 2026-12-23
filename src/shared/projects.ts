@@ -20,7 +20,8 @@ export const PROJECTS_CHANNELS = {
  * - stopped: the user wants no more versions of it
  * - restored_copy: a version brought back next to the project
  * - listen_only: a version brought back just to listen to it; no versions are made of it
- * - gone: StemHub no longer has it, or not for this user
+ * - gone: StemHub no longer has it, or not for this user. `unsent`: how many versions were still to be sent
+ * - own_branch: its last saves went on a branch of their own (`name`), since the one they were meant for (`from`) had later versions
  * - branch_gone: the branch it was on was deleted; its next version makes a new one
  * - unchecked: StemHub wasn't reached
  * - newer: StemHub has a later version than this computer. `author`: null for the user's own
@@ -38,7 +39,9 @@ export type ProjectState =
     | { kind: "sending"; done: number; total: number }
     | { kind: "waiting"; problem: string | null }
     | { kind: "newer"; author: string | null; isMine: boolean }
-    | { kind: "stopped" | "restored_copy" | "listen_only" | "gone" | "branch_gone" | "unchecked" | "empty" | "new_project" | "up_to_date" };
+    | { kind: "gone"; unsent: number }
+    | { kind: "own_branch"; name: string; from: string; fromId: string }
+    | { kind: "stopped" | "restored_copy" | "listen_only" | "branch_gone" | "unchecked" | "empty" | "new_project" | "up_to_date" };
 
 export interface ProjectCard {
     /** The same from one time to the next. */
@@ -180,6 +183,10 @@ export type ProjectAction =
     /** null: no message. */
     | { type: "set_message"; versionId: string; message: string | null }
     | { type: "stop" | "resume" | "restore" | "cancel_restore"; projectId: string }
+    /** The user has seen that its versions go on a branch of their own. */
+    | { type: "seen_own_branch"; projectId: string }
+    /** StemHub no longer has this file's project: makes a new one, from the file as it is now. `unsent`: how many versions the user knows they lose. */
+    | { type: "new_project"; file: string; unsent: number }
     | { type: "approve" | "retry" | "discard"; versionId: string }
     /** null: a new project. */
     | { type: "answer"; file: string; projectId: string | null }

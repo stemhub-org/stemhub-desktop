@@ -25,6 +25,8 @@ const workingCopySchema = z.object({
     listen_only: z.boolean().optional(),
     /** The samples the DAW may not find since the version was brought here. Gone with the next save, which tells its own. */
     missing_samples: z.array(z.string()).optional(),
+    /** The branch its saves were meant for, which had later versions: they go on another (`name`) since. Until the user has seen it. */
+    split_from: z.object({ branch_id: z.guid(), branch_name: z.string(), name: z.string() }).optional(),
 });
 
 const recordSchema = z.object({ format: z.literal(1), files: z.array(workingCopySchema) });

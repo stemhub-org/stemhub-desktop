@@ -16,7 +16,7 @@ const TONES = {
 };
 const SCREWS = ["left-1.5 top-1.5", "right-1.5 top-1.5", "bottom-1.5 left-1.5", "bottom-1.5 right-1.5"];
 /** Those the last save has, whether or not it is on StemHub yet. */
-const LIT = new Set<Project["state"]["kind"]>(["up_to_date", "new_project", "sending", "waiting"]);
+const LIT = new Set<Project["state"]["kind"]>(["up_to_date", "new_project", "own_branch", "sending", "waiting"]);
 
 interface Props {
     project: Project;

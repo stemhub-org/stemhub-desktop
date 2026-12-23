@@ -34,7 +34,7 @@ it("names it again once sent, if its number wasn't known or changed", async () =
     last.sent(sentOf(saveOf("a")));
     await vi.waitFor(() => expect(last.get()?.number).toBe(16));
     nameOf.mockResolvedValueOnce({ projectName: "Night Drive", number: 1 });
-    last.sent(sentOf(saveOf("a", { id: "b", name: "main-2" })));
+    last.sent(sentOf(saveOf("a", { id: "b", name: "main-2", from: "main" })));
     await vi.waitFor(() => expect(last.get()?.number).toBe(1));
 });
 

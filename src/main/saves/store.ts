@@ -36,8 +36,9 @@ const saveSchema = z.object({
     /** Whether the user agreed to upload those. */
     approved: z.boolean(),
     /** The branch made for this save, when it couldn't go on the one it was meant for. Named first,
-     * then created (`id`): a crash in between doesn't make two. */
-    own_branch: z.object({ name: z.string(), id: z.guid().nullable() }).nullable(),
+     * then created (`id`): a crash in between doesn't make two.
+     * `from`: the name of the one it was meant for. null: that one is gone. */
+    own_branch: z.object({ name: z.string(), id: z.guid().nullable(), from: z.string().nullable().default(null) }).nullable(),
     /** What the project uses that isn't in the version. */
     unsaved: z.array(z.object({ name: z.string(), reason: z.enum(["missing", "network", "unreadable"]) })),
 });

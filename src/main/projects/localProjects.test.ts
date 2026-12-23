@@ -21,13 +21,14 @@ let folders: WatchedFolders;
 let projects: LocalProjects;
 let account: string | null;
 let queued: QueuedSave[];
-const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => undefined), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>() };
+const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => undefined), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>(), moveToProject: vi.fn<SaveQueue["moveToProject"]>(), save: vi.fn<SaveQueue["save"]>() };
 const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn() };
 const names = { knownNumber: vi.fn<(branch: string, version: string) => number | null>(), numberOf: vi.fn<() => Promise<number | null>>() };
 const restore = vi.fn<LocalProjectsOptions["restore"]>();
 const setMessage = vi.fn<LocalProjectsOptions["setMessage"]>();
 const watch = vi.fn();
 const onChange = vi.fn();
+const onBack = vi.fn();
 const dialogs = { chooseFolder: vi.fn<(purpose: string) => Promise<string | null>>(), chooseFile: vi.fn<(options: object) => Promise<string | null>>() };
 const openPath = vi.fn(async () => "");
 
@@ -65,7 +66,7 @@ beforeEach(async () => {
     copies = await WorkingCopies.open(join(root, "app", "copies.json"));
     folders = await WatchedFolders.open(join(root, "app", "folders.json"), { home: root, usual: [join(root, "Projects")] });
     const signedIn = async () => ({ account: account!, api: server });
-    projects = new LocalProjects({ workingCopies: copies, queue, autoSave, names, folders, signedIn, knownAccount: () => account, restore, setMessage, watch, home: root, applications: [join(root, "Applications")], onChange });
+    projects = new LocalProjects({ workingCopies: copies, queue, autoSave, names, folders, signedIn, knownAccount: () => account, restore, setMessage, watch, home: root, applications: [join(root, "Applications")], onChange, onBack });
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -121,6 +122,17 @@ describe("the projects of this computer", () => {
         expect((await read()).problem).toMatch(/went wrong/);
         expect(logged).toHaveBeenCalledOnce();
         logged.mockRestore();
+    });
+
+    it("tell when StemHub answers again, for what waits to be tried", async () => {
+        await read();
+        expect(onBack).not.toHaveBeenCalled();
+        server.listProjects.mockRejectedValueOnce(networkError("cut"));
+        await read();
+        expect(onBack).not.toHaveBeenCalled();
+        await read();
+        await read();
+        expect(onBack).toHaveBeenCalledOnce();
     });
 
     it("follow a version just sent, without asking again", async () => {
@@ -255,6 +267,70 @@ describe("what the user can do", () => {
         expect(copies.find(moved)).toMatchObject({ project_id: PROJECT, sha256: "x" });
         expect(autoSave.saved).toHaveBeenCalledExactlyOnceWith(moved, expect.any(Number));
         expect(watch).toHaveBeenCalledOnce();
+    });
+
+    it("have seen that their versions go on a branch of their own", async () => {
+        const split_from = { branch_id: MAIN, branch_name: "main", name: "main 2026-12-22 14.05" };
+        const file = await link("Projects/Song.flp", { split_from });
+        const theirs = await link("Projects/Theirs.flp", { split_from, account: MAYA });
+        await act({ type: "seen_own_branch", projectId: PROJECT });
+        expect(copies.find(file)).not.toHaveProperty("split_from");
+        expect(copies.find(theirs)?.split_from).toEqual(split_from);
+    });
+
+    describe("make a new project from one that is gone", () => {
+        const GONE = randomUUID();
+        const made = () => [...server.projects.values()].filter(({ id }) => id !== PROJECT);
+        const make = (path: string, unsent = 0) => act({ type: "new_project", file: path, unsent });
+        let file: string;
+        beforeEach(async () => {
+            file = write("Projects/Song.flp");
+            await link("Projects/Song.flp", { project_id: GONE });
+            queue.moveToProject.mockImplementation(async ({ projectId, branchId }) => {
+                await copies.set({ ...copies.find(file)!, project_id: projectId, branch_id: branchId });
+                return true;
+            });
+        });
+
+        it("with the file as it is now as its first version, even during a pause", async () => {
+            expect(await make(file, 2)).toBeNull();
+            const [project] = made();
+            expect(project).toMatchObject({ name: "Song" });
+            const [branchId] = [...server.branches].find(([, branch]) => branch.project === project!.id)!;
+            expect(queue.moveToProject).toHaveBeenCalledExactlyOnceWith({ account: ME, goneId: GONE, projectId: project!.id, branchId, file, unsent: 2 });
+            expect(queue.save).toHaveBeenCalledExactlyOnceWith({ projectFile: file, message: null });
+        });
+
+        it("only one, when it is asked twice or a first try was cut", async () => {
+            server.listBranches.mockRejectedValueOnce(networkError("cut"));
+            expect(await make(file)).toMatch(/reach/);
+            expect(queue.moveToProject).not.toHaveBeenCalled();
+            expect(await Promise.all([make(file), make(file)])).toEqual([null, null]);
+            expect(made()).toHaveLength(1);
+            expect(queue.save).toHaveBeenCalledOnce();
+        });
+
+        it("not with more lost than the user was told", async () => {
+            queue.moveToProject.mockResolvedValueOnce(false);
+            expect(await make(file)).toMatch(/saved meanwhile/);
+            expect(queue.save).not.toHaveBeenCalled();
+            expect(await make(file, 1)).toBeNull();
+            expect(made()).toHaveLength(1);
+        });
+
+        it("not when it is back, when its file is missing or has no versions, or for another user", async () => {
+            expect(await make(await link("Projects/Old.flp", { project_id: GONE }))).toMatch(/Old.flp isn't there/);
+            for (const more of [{ stopped: true }, { listen_only: true }]) {
+                await link("Projects/Song.flp", { project_id: GONE, ...more });
+                expect(await make(file)).toMatch(/saves no versions/);
+            }
+            await link("Projects/Song.flp", { project_id: PROJECT });
+            expect(await make(file)).toMatch(/again/);
+            await link("Projects/Song.flp", { project_id: GONE, account: MAYA });
+            expect(await make(file)).not.toBeNull();
+            expect(made()).toEqual([]);
+            expect(queue.moveToProject).not.toHaveBeenCalled();
+        });
     });
 
     it("chooses the folders to follow", async () => {

@@ -5,6 +5,7 @@ import { networkError } from "../api/errors";
 import type { PanelWindow } from "../panelWindow";
 import type { Save, Sent } from "../saves";
 import { SAVE_BOX_CHANNELS } from "../../shared/saveBox";
+import type { AfterSave } from "../../shared/settings";
 import type { VersionName } from "../versionNames";
 
 const APP = "app://stemhub";
@@ -17,6 +18,7 @@ let listeners: Map<string, (event: { senderFrame: { url: string } | null }, ...a
 let core: { nameOf: ReturnType<typeof vi.fn<(save: Save) => Promise<VersionName>>>; setMessage: ReturnType<typeof vi.fn<(id: string, message: string | null) => Promise<void>>> };
 let opened: { window: { [K in keyof PanelWindow]: ReturnType<typeof vi.fn> } }[];
 let box: SaveBox;
+let afterSave: AfterSave;
 const ask = (channel: string, ...args: unknown[]) => listeners.get(channel)!({ senderFrame: { url: PAGE } }, ...args);
 const shown = () => ask(SAVE_BOX_CHANNELS.read);
 
@@ -30,7 +32,8 @@ beforeEach(() => {
         opened.push({ window });
         return window;
     };
-    box = serveSaveBox({ ipc: { handle: register, on: register }, appOrigin: APP, openWindow, core });
+    box = serveSaveBox({ ipc: { handle: register, on: register }, appOrigin: APP, openWindow, core, afterSave: () => afterSave });
+    afterSave = "box";
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -80,11 +83,11 @@ describe("the corner box", () => {
     });
 
     it("tells that a save went on a new branch, even once closed, but not over another save", () => {
-        const sent = (id: string, branch: string | null) => box.sent({ save: saveOf(id, branch === null ? null : { name: branch, id: "x" }) } as Sent);
+        const sent = (id: string, branch: string | null) => box.sent({ save: saveOf(id, branch === null ? null : { name: branch, id: "x", from: "main" }) } as Sent);
         sent("a", null);
         expect(opened).toEqual([]);
         sent("a", "main-2");
-        expect(shown()).toMatchObject({ versionId: "a", ownBranch: "main-2" });
+        expect(shown()).toMatchObject({ versionId: "a", ownBranch: { name: "main-2", from: "main" } });
         box.saved(saved("b"));
         sent("a", "main-3");
         expect(shown()).toMatchObject({ versionId: "b", ownBranch: null });
@@ -92,10 +95,41 @@ describe("the corner box", () => {
         // It moved there too.
         const follower = { ...saveOf("b"), branch_id: "x" };
         box.sent({ save: follower } as Sent);
-        expect(shown()).toMatchObject({ versionId: "b", ownBranch: "main-3" });
+        expect(shown()).toMatchObject({ versionId: "b", ownBranch: { name: "main-3", from: "main" } });
         ask(SAVE_BOX_CHANNELS.close, "b");
         box.sent({ save: follower } as Sent);
         expect(shown()).toBeNull();
+    });
+
+    it("takes the keyboard after each save when the user chose it, also once it went on a new branch", () => {
+        afterSave = "ask";
+        box.saved(saved("a"));
+        expect(shown()).toMatchObject({ versionId: "a", asked: 1 });
+        expect(opened[0]!.window.focus).toHaveBeenCalledOnce();
+        box.sent({ save: saveOf("a", { name: "main-2", id: "x", from: null }) } as Sent);
+        // The user is writing in it: it stays as it is, and isn't given the keyboard twice.
+        expect(shown()).toMatchObject({ versionId: "a", asked: 1, ownBranch: { name: "main-2", from: null } });
+        expect(opened[0]!.window.focus).toHaveBeenCalledOnce();
+        box.saved(saved("b"));
+        expect(shown()).toMatchObject({ versionId: "b", asked: 2 });
+    });
+
+    it("goes with the user who leaves", () => {
+        afterSave = "ask";
+        box.saved(saved("a"));
+        box.forget();
+        expect(opened[0]!.window.close).toHaveBeenCalledOnce();
+        expect(shown()).toBeNull();
+        expect(ask(SAVE_BOX_CHANNELS.addMessage, "a", "808")).resolves.toMatch(/no longer/);
+    });
+
+    it("stays away when the user chose nothing, except for a version on a new branch", () => {
+        afterSave = "nothing";
+        box.saved(saved("a"));
+        expect(opened).toEqual([]);
+        box.sent({ save: saveOf("a", { name: "main-2", id: "x", from: "main" }) } as Sent);
+        expect(shown()).toMatchObject({ versionId: "a", ownBranch: { name: "main-2", from: "main" }, asked: null });
+        expect(opened[0]!.window.focus).not.toHaveBeenCalled();
     });
 
     it("adds a message to the version shown, or says why it couldn't", async () => {

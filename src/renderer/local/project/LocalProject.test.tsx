@@ -763,6 +763,63 @@ describe("the history", () => {
         expect(picked()).toEqual(["V2 on main"]);
     });
 
+    it("shows the versions only this computer has, when the history isn't there", async () => {
+        server.problem = new ApiError(403, "no");
+        shown = { ...shown, waiting: [waits("w1", { message: "808" }), waits("w2"), waits("other", { projectId: "p2", message: "elsewhere" })] };
+        await open();
+        const list = within(screen.getByRole("region", { name: /not on StemHub yet/i }));
+        expect(list.getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual(["No message", "808"]);
+        await click("Add message");
+        fireEvent.change(screen.getByRole("textbox"), { target: { value: "snare" } });
+        await click("Save");
+        expect(doIt).toHaveBeenLastCalledWith({ type: "set_message", versionId: "w2", message: "snare" });
+        await settle();
+        expect(document.activeElement).toBe(button("Add message"));
+        server.problem = null;
+        await click("Try again");
+        await settle();
+        expect(screen.queryByRole("region", { name: /not on StemHub yet/i })).toBeNull();
+    });
+
+    it("keeps the message being written when the history comes back, or its version is sent", async () => {
+        server.problem = new ApiError(403, "no");
+        shown = { ...shown, waiting: [waits("w1")] };
+        await open();
+        await click("Add message");
+        fireEvent.change(screen.getByRole("textbox"), { target: { value: "808 sli" } });
+        server.problem = null;
+        shown = { ...shown, waiting: [] };
+        await act(async () => change());
+        await click("Try again");
+        await settle();
+        const field = () => within(screen.getByRole("region", { name: "The message you were writing" }));
+        expect(field().getByRole<HTMLInputElement>("textbox").value).toBe("808 sli");
+        await act(async () => void fireEvent.click(field().getByRole("button", { name: "Save" })));
+        expect(doIt).toHaveBeenLastCalledWith({ type: "set_message", versionId: "w1", message: "808 sli" });
+        expect(screen.queryByRole("region", { name: "The message you were writing" })).toBeNull();
+    });
+
+    it("leads to the branch its saves were meant for", async () => {
+        shown = { ...shown, cards: [card({ state: { kind: "own_branch", name: "main", from: "ideas", fromId: "ideas" } })] };
+        const { where, view } = await open();
+        await click("See ideas");
+        expect(where()).toBe("/local/projects/p1?branch=ideas");
+        await click("Got it");
+        expect(doIt).toHaveBeenLastCalledWith({ type: "seen_own_branch", projectId: "p1" });
+        view.unmount();
+        shown = { ...shown, cards: [card({ state: { kind: "own_branch", name: "main", from: "old", fromId: "deleted" } })] };
+        await open();
+        expect(button("See old")).toBeNull();
+    });
+
+    it("goes with its file when that becomes a new project", async () => {
+        const { where } = await open();
+        shown = { ...shown, cards: [card({ id: "p9", projectId: "p9" })], files: [file({ projectId: "p9" })] };
+        await act(async () => change());
+        await settle();
+        expect(where()).toBe("/local/projects/p9");
+    });
+
     it("stays as last known offline", async () => {
         await open();
         shown = { ...shown, problem: "Can't reach the StemHub server." };
