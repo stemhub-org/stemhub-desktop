@@ -30,6 +30,8 @@ export interface CollectedFile {
     /** From outside the project's folder: to show before it is first uploaded.
      * A project from someone else can name any audio file of the computer. */
     outside: boolean;
+    /** Used by a plugin, whose path can't be corrected: only its name can find it again. */
+    inPlugin: boolean;
 }
 
 export interface Collected {
@@ -102,7 +104,8 @@ async function arrange(projectFile: string, samples: readonly ProjectSample[], a
     const realFolder = await realPathOf(folder);
     const paths = new SafePaths();
     const mainPath = paths.add(basename(projectFile));
-    const files: CollectedFile[] = [];
+    const files: Omit<CollectedFile, "inPlugin">[] = [];
+    const usedByPlugins = new Set<string>();
     // By its path on this computer, and by where it really is.
     const placed = new Map<string, string>();
 
@@ -130,9 +133,10 @@ async function arrange(projectFile: string, samples: readonly ProjectSample[], a
         const { id, name } = sample;
         const path = sample.state === "found" ? await placeSample(sample.file) : null;
         references.push({ id, name, path });
+        if (sample.inPlugin && path !== null) usedByPlugins.add(path);
         if (path === null) unsaved.push({ name, reason: sample.state === "found" ? "unreadable" : sample.state });
     }
-    return { mainPath, files, references, unsaved };
+    return { mainPath, files: files.map((file) => ({ ...file, inPlugin: usedByPlugins.has(file.path) })), references, unsaved };
 }
 
 /** Only "\" of a Windows path separates folders; on macOS it can be part of a name. */

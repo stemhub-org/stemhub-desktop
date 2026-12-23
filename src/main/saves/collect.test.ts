@@ -50,7 +50,7 @@ describe("collect", () => {
         const collected = await run([]);
         expect(paths(collected)).toEqual(["Samples/x/kick.WAV", "lead.mid"]);
         expect(collected).toMatchObject({ mainPath: "Song.daw", dawVersion: "1.2", wholeFolder: true, references: [], unsaved: [] });
-        expect(collected.files[1]).toEqual({ source: join(folder, "lead.mid"), path: "lead.mid", outside: false });
+        expect(collected.files[1]).toEqual({ source: join(folder, "lead.mid"), path: "lead.mid", outside: false, inPlugin: false });
     });
 
     it("leaves out hidden files, backups, restored copies and projects of their own", async () => {
@@ -78,9 +78,9 @@ describe("collect", () => {
         const otherKick = add("Packs", "b", "kick.wav");
         const collected = await run([sample("s0", inFolder), sample("s1", kick), sample("s2", otherKick), sample("s3", kick), sample("s4", "included")]);
         expect(collected.files).toEqual([
-            { source: inFolder, path: "Backup/hat.wav", outside: false },
-            { source: kick, path: "Samples/Collected/kick.wav", outside: true },
-            { source: otherKick, path: "Samples/Collected/kick 2.wav", outside: true },
+            { source: inFolder, path: "Backup/hat.wav", outside: false, inPlugin: false },
+            { source: kick, path: "Samples/Collected/kick.wav", outside: true, inPlugin: false },
+            { source: otherKick, path: "Samples/Collected/kick 2.wav", outside: true, inPlugin: false },
         ]);
         expect(collected.references).toEqual([
             { id: "s0", name: "hat.wav", path: "Backup/hat.wav" },
@@ -100,7 +100,7 @@ describe("collect", () => {
         const real = add("Packs", "kick.wav");
         symlinkSync(real, join(folder, "link.wav"));
         const collected = await run([sample("s0", join(folder, "link.wav"))]);
-        expect(collected.files).toEqual([{ source: real, path: "link.wav", outside: true }]);
+        expect(collected.files).toEqual([{ source: real, path: "link.wav", outside: true, inPlugin: false }]);
         expect(collected.references).toMatchObject([{ path: "link.wav" }]);
     });
 
@@ -158,7 +158,7 @@ describe("collect", () => {
         add("Packs", "a", "kick.wav");
         symlinkSync(join(root, "Packs"), join(folder, "Packs"));
         symlinkSync(folder, join(root, "Packs", "back"));
-        expect((await run([])).files).toEqual([{ source: join(root, "Packs", "a", "kick.wav"), path: "Packs/a/kick.wav", outside: true }]);
+        expect((await run([])).files).toEqual([{ source: join(root, "Packs", "a", "kick.wav"), path: "Packs/a/kick.wav", outside: true, inPlugin: false }]);
     });
 
     it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says which folder it can't open", async () => {

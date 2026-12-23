@@ -1,7 +1,7 @@
 // A save, first half: everything it needs is copied on this computer, so it can
 // be sent now or later, whatever happens to the project meanwhile.
 import { randomUUID } from "node:crypto";
-import { basename } from "node:path";
+import { basename, posix } from "node:path";
 import { dawFor } from "../daws";
 import { collect, type Collected, type CollectedFile, type UnsavedFile } from "./collect";
 import { FileUnreadable, SaveError } from "./errors";
@@ -75,6 +75,8 @@ interface CopiedFiles {
     assets: ManifestFile[];
     /** The paths of the files that couldn't be read. */
     unreadable: Set<string>;
+    /** Those from outside the project's folder that are in it too, and the path they have there. */
+    alreadyInside: Map<string, string>;
 }
 
 async function copyFiles(
@@ -98,20 +100,38 @@ async function copyFiles(
     }
     signal?.throwIfAborted();
     onProgress?.(files.length, files.length);
-    return { assets, unreadable };
+    const alreadyInside = foundInside(files, assets);
+    return { assets: assets.filter(({ path }) => !alreadyInside.has(path)), unreadable, alreadyInside };
+}
+
+/** The user has nothing to agree to for these: a restored copy's DAW often opens the originals. */
+function foundInside(files: readonly CollectedFile[], assets: readonly ManifestFile[]): Map<string, string> {
+    const outside = new Map(files.filter((file) => file.outside).map((file) => [file.path, file]));
+    const inside = Map.groupBy(assets.filter(({ path }) => !outside.has(path)), ({ sha256 }) => sha256);
+    const comparable = (name: string) => name.normalize("NFC").toLowerCase();
+    return new Map(
+        assets.flatMap(({ path, sha256 }): [string, string][] => {
+            const file = outside.get(path);
+            if (!file) return [];
+            const name = comparable(basename(file.source));
+            const same = inside.get(sha256) ?? [];
+            const found = same.find((other) => comparable(posix.basename(other.path)) === name) ?? (file.inPlugin ? undefined : same[0]);
+            return found ? [[path, found.path]] : [];
+        }),
+    );
 }
 
 /** Counted in whole characters, as the server does. */
 export const messageOf = (message: string | null) => Array.from(message?.trim() ?? "").slice(0, MAX_MESSAGE_LENGTH).join("").trim() || null;
 
-function saveOf(request: SaveRequest, dawName: string, collected: Collected, project: Copy, { assets, unreadable }: CopiedFiles): Save {
+function saveOf(request: SaveRequest, dawName: string, collected: Collected, project: Copy, { assets, unreadable, alreadyInside }: CopiedFiles): Save {
     const { mainPath, dawVersion, files, references } = collected;
     const isSaved = (path: string) => !unreadable.has(path);
     const unsaved: UnsavedFile[] = [
         ...collected.unsaved,
         ...files.filter(({ path }) => !isSaved(path)).map(({ source }) => ({ name: basename(source), reason: "unreadable" as const })),
     ];
-    const outside = files.filter((file) => file.outside && isSaved(file.path)).map(({ path, source }) => ({ path, source }));
+    const outside = files.filter((file) => file.outside && isSaved(file.path) && !alreadyInside.has(file.path)).map(({ path, source }) => ({ path, source }));
     const approved = new Set(request.approvedOutside);
     return {
         format: 1,
@@ -134,7 +154,7 @@ function saveOf(request: SaveRequest, dawName: string, collected: Collected, pro
                 assets,
                 references: references.map((reference) => ({
                     ...reference,
-                    path: reference.path !== null && isSaved(reference.path) ? reference.path : null,
+                    path: reference.path !== null && isSaved(reference.path) ? (alreadyInside.get(reference.path) ?? reference.path) : null,
                 })),
             },
         },

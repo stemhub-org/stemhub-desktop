@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareSave, SaveStore, sendSave, type SaveRequest } from ".";
 import { ApiError, networkError } from "../api/errors";
 import type { NewVersion, Version } from "../api/schemas";
-import { projectWith } from "../daws/flStudio/testProject";
+import { flp, pluginEvent, projectWith, versionEvent } from "../daws/flStudio/testProject";
 import { manifestSchema } from "../files/manifest";
 
 const failCopy = vi.hoisted(() => ({ of: null as string | null }));
@@ -96,6 +96,36 @@ describe("prepareSave", () => {
         expect(storedFiles()).toHaveLength(3);
         expect(readFileSync(store.fileOf(manifest.project_files[0]!.sha256)).equals(project)).toBe(true);
         expect((await store.list()).saves).toEqual([save]);
+    });
+
+    it("takes a sample from elsewhere for the same file of the folder, the one of its name first", async () => {
+        // As in a restored copy, when the DAW opens the original rather than what came with the project.
+        const original = add("Original/kick.wav", "kick");
+        const renamed = add("Original/b/snare.wav", "snare");
+        add("Song/A copy.wav", "kick");
+        add("Song/Drums/KICK.wav", "kick");
+        add("Song/Samples/Collected/snare 2.wav", "snare");
+        const { save } = await prepare(add("Song/Song.flp", projectWith(original, renamed)));
+        expect(save).toMatchObject({ outside: [], approved: true });
+        expect(save.version.manifest.references.map(({ path }) => path)).toEqual(["Drums/KICK.wav", "Samples/Collected/snare 2.wav"]);
+        expect(save.version.manifest.assets.map(({ path }) => path).sort()).toEqual(["A copy.wav", "Drums/KICK.wav", "Samples/Collected/snare 2.wav"]);
+    });
+
+    it("keeps the name of a sample used by a plugin, whose path can't be corrected", async () => {
+        const [renamed, same] = [add("Original/pad.wav", "pad"), add("Original/loop.wav", "loop")];
+        add("Song/pad copy.wav", "pad");
+        add("Song/Loops/loop.wav", "loop");
+        const { save } = await prepare(add("Song/Song.flp", flp([versionEvent(), pluginEvent(`${renamed}\0`, `${same}\0`)])));
+        expect(save.outside).toEqual([{ path: "Samples/Collected/pad.wav", source: renamed }]);
+        expect(save.version.manifest.references.map(({ path }) => path)).toEqual(["Samples/Collected/pad.wav", "Loops/loop.wav"]);
+    });
+
+    it("compares the names on this computer, not those the version gives", async () => {
+        const originals = [add("A/kick.wav", "a"), add("B/kick.wav", "b")];
+        add("Song/Another.wav", "b");
+        add("Song/Drums/kick.wav", "b");
+        const { save } = await prepare(add("Song/Song.flp", projectWith(...originals)));
+        expect(save.version.manifest.references.map(({ path }) => path)).toEqual(["Samples/Collected/kick.wav", "Drums/kick.wav"]);
     });
 
     it("saves a project it can't read, and says why", async () => {

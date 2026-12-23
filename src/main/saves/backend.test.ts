@@ -67,7 +67,9 @@ describe.skipIf(!baseUrl)("a save on the StemHub API", () => {
             contents.set(path, Buffer.concat(chunks));
         }
         const text = (path: string) => contents.get(path)?.toString();
-        expect(text("Samples/Collected/kick.wav")).toBe("kick a");
+        // Already in the folder, under another name.
+        expect(manifest.references[0]).toMatchObject({ name: "kick.wav", path: "copy.wav" });
+        expect(text("copy.wav")).toBe("kick a");
         expect(text("Samples/Collected/KICK 2.wav")).toBe("kick b");
         expect(text("Drums/caf\u00e9.wav")).toBe("accents");
         expect(text("empty.wav")).toBe("");
