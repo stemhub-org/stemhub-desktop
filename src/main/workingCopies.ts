@@ -21,11 +21,24 @@ const workingCopySchema = z.object({
     approved_outside: z.array(z.string()),
     /** The user wants no more versions of it. Kept, or the file would be taken for a new one. */
     stopped: z.boolean().optional(),
+    /** Brought back just to listen to it, or to take a part from it: no versions are made of it, whatever becomes of the project. */
+    listen_only: z.boolean().optional(),
+    /** The samples the DAW may not find since the version was brought here. Gone with the next save, which tells its own. */
+    missing_samples: z.array(z.string()).optional(),
 });
 
 const recordSchema = z.object({ format: z.literal(1), files: z.array(workingCopySchema) });
 
 export type WorkingCopy = z.infer<typeof workingCopySchema>;
+
+/** Whether the saves of this file become versions. */
+export const isFollowed = ({ stopped, listen_only }: WorkingCopy): boolean => !stopped && !listen_only;
+
+/** Whether the user wants no more versions of this project. Those just to listen to don't tell. */
+export function isProjectStopped(copies: readonly WorkingCopy[], projectId: string): boolean {
+    const working = copies.filter((copy) => copy.project_id === projectId && !copy.listen_only);
+    return working.length > 0 && working.every(({ stopped }) => stopped);
+}
 
 /** Enough for every project someone works on: those recorded first drop out. */
 const MAX_COPIES = 1000;

@@ -10,9 +10,11 @@ const REQUESTS_AT_ONCE = 4;
 /** The version whose author is looked for is among the last things that happened. */
 const ITEMS_READ = 100;
 
-/** A branch's last version. */
+/** A branch's last version, or the one it starts from until it has its own. */
 export interface Head {
     versionId: string;
+    /** The one it was saved on. */
+    branchId: string;
     /** null: unknown, such as someone who left StemHub. */
     author: { id: string; name: string | null } | null;
     savedAt: string;
@@ -29,7 +31,7 @@ export interface ServerProjects {
     heads: ReadonlyMap<string, Head | null | "gone">;
 }
 
-type Api = Pick<ApiClient, "listProjects" | "listVersions" | "listActivity">;
+type Api = Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "getVersion" | "listActivity">;
 
 export class ServerView {
     private view: ServerProjects | null = null;
@@ -108,12 +110,23 @@ export class ServerView {
 }
 
 async function headOf(branchId: string, projectId: string, account: string, api: Api, known: Head | null | "gone" | undefined): Promise<Head | null> {
-    const [latest] = await api.listVersions(branchId, { limit: 1 });
+    const [own] = await api.listVersions(branchId, { limit: 1 });
+    const latest = own ?? (await startOf(branchId, projectId, api));
     if (!latest) return null;
     const isTheirs = latest.created_by !== null && latest.created_by !== account;
     const knownName = known && known !== "gone" && known.versionId === latest.id ? (known.author?.name ?? null) : null;
     const name = isTheirs && knownName === null ? await authorOf(latest.id, projectId, api) : knownName;
     return headFrom(latest, name);
+}
+
+/** null: it starts from nothing, or that version was deleted. */
+async function startOf(branchId: string, projectId: string, api: Api): Promise<Version | null> {
+    const start = (await api.listBranches(projectId)).find(({ id }) => id === branchId)?.start_version_id;
+    if (!start) return null;
+    return api.getVersion(start).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+    });
 }
 
 /** A version only has its author's id: the project's activity has the name. */
@@ -130,6 +143,7 @@ async function authorOf(versionId: string, projectId: string, api: Api): Promise
 
 const headFrom = (version: Version, authorName: string | null): Head => ({
     versionId: version.id,
+    branchId: version.branch_id,
     author: version.created_by === null ? null : { id: version.created_by, name: authorName },
     savedAt: version.created_at,
     isFirst: version.parent_version_id === null,

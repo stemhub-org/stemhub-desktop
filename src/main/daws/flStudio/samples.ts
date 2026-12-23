@@ -13,7 +13,8 @@ export async function readProject({ project, folder, documents }: ProjectSource)
 
 async function locate({ id, path, inPlugin }: SamplePath, search: SampleSearch): Promise<ProjectSample> {
     const sample = { id, name: shownName(path), inPlugin };
-    if (comesWithFl(path)) return { ...sample, state: "included" };
+    // A network path can look like one of FL's own: the user has to know of it.
+    if (comesWithFl(path) && !isNetworkPath(path)) return { ...sample, state: "included" };
     const file = (await search.atPath(path)) ?? (await search.byName(path))[0];
     if (file) return { ...sample, state: "found", file };
     return { ...sample, state: isNetworkPath(path) ? "network" : "missing" };

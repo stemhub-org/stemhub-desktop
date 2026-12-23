@@ -107,6 +107,14 @@ describe("the menu's page", () => {
         expect(bridge.close).toHaveBeenCalledOnce();
     });
 
+    it("restores a version someone saved", async () => {
+        await open({ activity: [ITEM] });
+        expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
+        act(() => change({ ...STATE, activity: [{ ...ITEM, item: { ...ITEM.item, version: { id: "v4", message: null } } }] as never }));
+        click("Restore the version maya saved in Late Night");
+        expect(bridge.open).toHaveBeenCalledExactlyOnceWith({ page: "restore", projectId: "late", versionId: "v4" });
+    });
+
     it("asks to sign in, and shows nothing of anyone", async () => {
         await open({ isSignedIn: false, activity: [ITEM] });
         expect(screen.getByText("Signed out")).toBeTruthy();

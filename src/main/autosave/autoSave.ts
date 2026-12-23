@@ -8,7 +8,7 @@ import type { Project } from "../api/schemas";
 import { codeOf, sha256OfFile } from "../files/disk";
 import { pathKey } from "../files/manifest";
 import { SaveError, type Prepared, type SaveQueue } from "../saves";
-import type { WorkingCopies, WorkingCopy } from "../workingCopies";
+import { isFollowed, type WorkingCopies, type WorkingCopy } from "../workingCopies";
 import { copyFor, mainOf, matchHere, matchOnline, projectNameFor, type Candidate } from "./match";
 import type { SeenMark } from "./seenMark";
 
@@ -272,7 +272,8 @@ export class AutoSave {
     }
 
     private async trySaving(file: string, { newProject }: Linked): Promise<void> {
-        if (this.options.workingCopies.find(file)?.stopped) return void this.forget(file);
+        const copy = this.options.workingCopies.find(file);
+        if (copy && !isFollowed(copy)) return void this.forget(file);
         try {
             const { savedAt } = this.itemOf(file);
             const prepared = await this.options.queue.save({ projectFile: file, message: null });

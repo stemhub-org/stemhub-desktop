@@ -6,7 +6,7 @@ import { dawFor } from "../daws";
 import { pathKey } from "../files/manifest";
 import type { QueuedSave } from "../saves";
 import { fileNameOf } from "../versionNames";
-import type { WorkingCopy } from "../workingCopies";
+import { isFollowed, type WorkingCopy } from "../workingCopies";
 import type { Presence } from "./presence";
 import type { Head, ServerProjects } from "./serverView";
 
@@ -27,12 +27,10 @@ export interface Known {
     server: ServerProjects | null;
     /** The restores going on, by project. */
     restoring: ReadonlyMap<string, { done: number; total: number }>;
-    /** By file: the samples a restore couldn't put right. */
-    uncorrected: ReadonlyMap<string, readonly string[]>;
     labelOf: (folder: string) => string;
 }
 
-/** A card, and what its version is to be numbered by. */
+/** A card, and the branch its version is numbered on. */
 export type Card = Omit<ProjectCard, "version"> & { branchId: string | null; version: { id: string; savedAt: string } | null };
 
 const isThere = (known: Known) => (copy: WorkingCopy) => known.presence.get(copy.file)?.isThere === true;
@@ -65,16 +63,18 @@ function strangerCard({ file, state, candidates, problem }: PendingFile): Card {
 
 /** The file the user works on, then the versions brought back beside it. The project's other files, such as "Song" once "Song_2" is there, have no card. */
 function cardsOf(copies: readonly WorkingCopy[], known: Known): readonly Card[] {
-    const present = copies.filter(isThere(known));
+    // Those just to listen to never stand for the project, unless there is nothing else.
+    const working = copies.filter((copy) => !copy.listen_only);
+    const present = (working.length > 0 ? working : copies).filter(isThere(known));
     const isRestored = ({ file }: WorkingCopy) => known.presence.get(file)?.isRestored === true;
-    const followed = present.filter((copy) => !copy.stopped);
-    const main = followed.find((copy) => holdsLast(copy, known)) ?? followed.find((copy) => !isRestored(copy)) ?? followed[0] ?? present.find((copy) => !isRestored(copy)) ?? present[0] ?? copies[0]!;
-    const others = present.filter((copy) => copy !== main && isRestored(copy));
+    const followed = present.filter(isFollowed);
+    const main = followed.find((copy) => holdsLast(copy, known)) ?? followed.find((copy) => !isRestored(copy)) ?? followed[0] ?? present.find((copy) => !isRestored(copy)) ?? present[0] ?? working[0] ?? copies[0]!;
+    const others = copies.filter((copy) => copy !== main && isThere(known)(copy) && (copy.listen_only || isRestored(copy)));
     const { project_id: projectId } = main;
     const card = (copy: WorkingCopy, id: string, state: ProjectState): Card => ({
         id,
         projectId,
-        branchId: copy.branch_id,
+        branchId: headFor(copy, known)?.versionId === copy.version_id ? headFor(copy, known)!.branchId : copy.branch_id,
         name: known.server?.projects.find((project) => project.id === projectId)?.name ?? fileNameOf(copies.at(-1)!.file),
         file: copy.file,
         dawName: dawFor(copy.file)?.name ?? null,
@@ -82,7 +82,7 @@ function cardsOf(copies: readonly WorkingCopy[], known: Known): readonly Card[] 
         version: versionOf(copy, known),
         missingSamples: isThere(known)(copy) ? missingSamplesOf(copy, known) : [],
     });
-    return [card(main, projectId, stateOf(main, copies, known)), ...others.map((copy) => card(copy, copy.file, { kind: "restored_copy" }))];
+    return [card(main, projectId, stateOf(main, copies, known)), ...others.map((copy) => card(copy, copy.file, { kind: copy.listen_only ? "listen_only" : "restored_copy" }))];
 }
 
 /** null: its branch has no version, or it isn't known. */
@@ -106,7 +106,7 @@ function missingSamplesOf(copy: WorkingCopy, known: Known): readonly string[] {
     const head = headFor(copy, known);
     const queued = queuedAs(known, copy.version_id)?.save.unsaved.map(({ name }) => name);
     const missing = queued ?? (head?.versionId === copy.version_id ? head?.missingSamples : null) ?? [];
-    return [...new Set([...missing, ...(known.uncorrected.get(copy.file) ?? [])])];
+    return [...new Set([...missing, ...(copy.missing_samples ?? [])])];
 }
 
 /** The project's state: what is going on first, then what the user has to do, then how it compares with StemHub. */
@@ -117,7 +117,10 @@ function stateOf(main: WorkingCopy, copies: readonly WorkingCopy[], known: Known
     const refused = refusedIn(known.queued.filter(({ save }) => save.project_id === projectId));
     if (refused) return refused;
     if (!isThere(known)(main)) return { kind: "missing", drive: known.presence.get(main.file)?.drive ?? null, folder: known.labelOf(dirname(main.file)) };
-    return unsentOf(copies, known) ?? (main.stopped ? { kind: "stopped" } : comparedOf(main, known));
+    const unsent = unsentOf(copies, known);
+    if (unsent) return unsent;
+    if (main.listen_only) return { kind: "listen_only" };
+    return main.stopped ? { kind: "stopped" } : comparedOf(main, known);
 }
 
 /** The oldest version that won't be sent by itself: those that follow wait for it. */
@@ -131,7 +134,7 @@ function refusedIn(queued: readonly QueuedSave[]): ProjectState | null {
 }
 
 function unsentOf(copies: readonly WorkingCopy[], known: Known): ProjectState | null {
-    const files = new Set(copies.filter(({ stopped }) => !stopped).map(({ file }) => pathKey(file)));
+    const files = new Set(copies.filter(isFollowed).map(({ file }) => pathKey(file)));
     const pending = known.pending.filter(({ file }) => files.has(pathKey(file)));
     const problem = pending.find((one) => one.problem !== null)?.problem;
     if (problem) return { kind: "not_saved", problem };
@@ -152,6 +155,6 @@ function comparedOf(main: WorkingCopy, known: Known): ProjectState {
     if (head === "gone") return { kind: "branch_gone" };
     if (head === null) return { kind: "empty" };
     if (head.versionId !== main.version_id) return { kind: "newer", author: head.author?.name ?? null, isMine: head.author?.id === account };
-    const isNew = head.isFirst && head.author?.id === account && (project?.owner_id ?? account) === account && now - Date.parse(head.savedAt) < NEW_MS;
+    const isNew = head.isFirst && head.branchId === main.branch_id && head.author?.id === account && (project?.owner_id ?? account) === account && now - Date.parse(head.savedAt) < NEW_MS;
     return { kind: isNew ? "new_project" : "up_to_date" };
 }

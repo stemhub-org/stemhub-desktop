@@ -1,5 +1,6 @@
 // The version picked: its message, which can be changed, and what it changed in the mixer.
 import { useEffect, useRef, useState } from "react";
+import { History } from "lucide-react";
 import { changeCountOf, type HistoryVersion } from "@/app/projects/history/components/ArrangementView";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -14,8 +15,10 @@ interface Props {
     comparedTo: string | null;
     /** Saved by the user signed in, who can change its message. */
     isMine: boolean;
-    /** Whether a file of this computer holds it. */
+    /** Whether a file of this computer holds it, to be opened. */
     isHere: boolean;
+    /** null: it can't be brought back now. */
+    onRestore: (() => void) | null;
     /** The user is about to write its message: another version saved meanwhile mustn't take its place. */
     onWriting: () => void;
     onMessage: (message: string | null) => Promise<string | null>;
@@ -27,7 +30,7 @@ const placeOf = ({ insert_index: index, insert_name: name }: MixerDiffChange) =>
     return index === 0 ? "Master" : name || `Insert ${index}`;
 };
 
-export function VersionDetail({ version: { entry, label }, branchName, comparedTo, isMine, isHere, onWriting, onMessage }: Props) {
+export function VersionDetail({ version: { entry, label }, branchName, comparedTo, isMine, isHere, onRestore, onWriting, onMessage }: Props) {
     const [isEditing, setIsEditing] = useState(false);
     const editButton = useRef<HTMLButtonElement>(null);
     /** The field goes away with the keyboard's focus: "Edit" takes it, once it is back. */
@@ -55,6 +58,7 @@ export function VersionDetail({ version: { entry, label }, branchName, comparedT
                     {daw && ` from ${daw}`}
                     {file && <span className="break-all"> · {file}</span>}
                 </p>
+                {onRestore && <Button size="sm" variant={isHere ? "secondary" : "primary"} icon={<History size={15} aria-hidden="true" />} onClick={onRestore} className="my-1">Restore this version</Button>}
                 {isMine && (isEditing || !message) && (
                     <div className="w-full">
                         <MessageField label={label} message={message} onWriting={write} onSave={onMessage} onClose={isEditing ? () => setIsEditing(false) : undefined} />
@@ -62,7 +66,6 @@ export function VersionDetail({ version: { entry, label }, branchName, comparedT
                 )}
             </div>
             <Mixer entry={entry} comparedTo={comparedTo} />
-            {!isHere && <p className="border-t border-line pt-4 text-sm text-foreground-muted">Opening {label} puts it in a new folder: your project file stays as it is.</p>}
         </section>
     );
 }

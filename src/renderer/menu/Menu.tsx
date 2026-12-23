@@ -151,11 +151,11 @@ function Activity({ activity }: { activity: NonNullable<MenuState["activity"]> }
             <p className="caps-label text-foreground-muted">Activity</p>
             <ul className="-mx-2 flex flex-col">
                 {activity.map(({ item, projectId, projectName }) => (
-                    <li key={item.id}>
+                    <li key={item.id} className="flex items-center gap-2 pr-2">
                         <button
                             type="button"
                             onClick={() => window.menu.open({ page: "project", projectId })}
-                            className="relative flex w-full items-center gap-3 px-2 py-1.5 text-left focus-corners hover:bg-foreground/5"
+                            className="relative flex min-w-0 flex-1 items-center gap-3 px-2 py-1.5 text-left focus-corners hover:bg-foreground/5"
                         >
                             <Avatar alt="" name={item.actor?.username} className="size-7" />
                             <span className="min-w-0 flex-1">
@@ -165,6 +165,11 @@ function Activity({ activity }: { activity: NonNullable<MenuState["activity"]> }
                                 </span>
                             </span>
                         </button>
+                        {item.type === "version_saved" && item.version && (
+                            <Button variant="secondary" size="sm" aria-label={`Restore the version ${item.actor?.username ?? "someone"} saved in ${projectName}`} onClick={() => window.menu.open({ page: "restore", projectId, versionId: item.version!.id })}>
+                                Restore
+                            </Button>
+                        )}
                     </li>
                 ))}
             </ul>

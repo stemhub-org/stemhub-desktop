@@ -49,6 +49,11 @@ export function fakeServer() {
             return toVersion(versions.get(version.version_id)!);
         }),
         listBranches: vi.fn(async (project: string) => [...branches].filter(([, branch]) => (branch.project ?? PROJECT) === project).map(([id]) => toBranch(id))),
+        getVersion: vi.fn(async (id: string) => {
+            const version = versions.get(id);
+            if (!version) throw new ApiError("refused", "Version not found", { status: 404 });
+            return toVersion(version);
+        }),
         updateMessage: vi.fn(async (id: string, message: string | null) => {
             const version = versions.get(id);
             if (!version) throw new ApiError("refused", "Version not found", { status: 404 });

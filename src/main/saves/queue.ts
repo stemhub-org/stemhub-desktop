@@ -427,7 +427,7 @@ export class SaveQueue {
 }
 
 /** The working copy once saved: the file holds the new version, sent or not. */
-const holding = (copy: WorkingCopy, save: Save): WorkingCopy => ({
+const holding = ({ missing_samples: _restored, ...copy }: WorkingCopy, save: Save): WorkingCopy => ({
     ...copy,
     branch_id: save.branch_id,
     version_id: idOf(save),

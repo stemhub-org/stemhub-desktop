@@ -13,11 +13,12 @@ import { LocalProjects, WatchedFolders } from "./projects";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
 import { SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
 import type { Session } from "./session";
+import type { RestoreThen } from "../shared/projects";
 import { openSignedInUsers, type SignedInUser, type SignedInUsers } from "./signedInUser";
 import { teamActivity, type TeamActivity } from "./teamActivity";
 import { versionNames, type VersionName } from "./versionNames";
 import { ProjectWatcher } from "./watch";
-import { WorkingCopies } from "./workingCopies";
+import { isProjectStopped, WorkingCopies } from "./workingCopies";
 
 const IMPORT_RETRY_MS = 60_000;
 
@@ -30,6 +31,8 @@ export interface CoreOptions {
     documents: string;
     /** The user's own folder. */
     home: string;
+    /** The folders where programs are installed. */
+    applications: readonly string[];
     /** The plugin's record of the project files (`pluginRecordFile`). */
     pluginRecord: string;
     /** Folders that hold more than one project: their other files are never taken into a version. */
@@ -60,8 +63,9 @@ export interface Core {
     nameOf(save: Save): Promise<VersionName>;
     /** Changes a version's message, sent or not. */
     setMessage(versionId: string, message: string | null): Promise<void>;
-    /** Restores a version, and records what its project file holds: a save of it builds on this version. */
-    restore(request: RestoreRequest, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
+    /** Restores a version, and records what its project file holds: a save of it builds on this version.
+     * Without `then`, it goes on with its branch, unless the user wants no more versions of the project. */
+    restore(request: RestoreRequest & { then?: RestoreThen }, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
     /** Before the app quits: ends once the saves being copied are safe. */
     close(): Promise<void>;
 }
@@ -104,25 +108,33 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),
     });
     const names = versionNames(users.signedIn);
-    const restore: Core["restore"] = async (request, { signal, onProgress } = {}) => {
+    const restore: Core["restore"] = async ({ then, ...request }, { signal, onProgress } = {}) => {
         // Never goes on with the next user's session.
         const { account, api: own } = await users.signedIn();
         const [{ branch_id }, branches] = await Promise.all([own.getVersion(request.versionId), own.listBranches(request.projectId)]);
         // Or the saves that follow would go to another project's branch.
         if (!branches.some(({ id }) => id === branch_id)) throw new ApiError("refused", "This version isn't in this project.");
-        const restored = await restoreVersion(request, { api: own, documents, signal, onProgress });
-        const others = workingCopies.list().filter((copy) => copy.account === account && copy.project_id === request.projectId);
-        const isStopped = others.length > 0 && others.every(({ stopped }) => stopped);
+        const isTaken = (wanted: string) => branches.some(({ name }) => name.toLowerCase() === wanted.toLowerCase());
+        if (then?.kind === "new_branch" && isTaken(then.name)) throw new ApiError("refused", `This project already has a branch called ${then.name}.`);
+        let branchId = branch_id;
+        const beforeEnd = async () => {
+            if (then?.kind === "new_branch") branchId = (await own.createBranch(request.projectId, then.name, request.versionId)).id;
+        };
+        const restored = await restoreVersion(request, { api: own, documents, signal, onProgress, beforeEnd });
+        const isStopped = then === undefined && isProjectStopped(workingCopies.list().filter((copy) => copy.account === account), request.projectId);
+        const missing = [...restored.missing, ...restored.uncorrected];
         await workingCopies.set({
             file: restored.projectFile,
             account,
             project_id: request.projectId,
-            branch_id,
+            branch_id: branchId,
             version_id: request.versionId,
             sha256: restored.projectSha256,
             approved_outside: [],
             // The user wants no more versions of this project.
             ...(isStopped && { stopped: true }),
+            ...(then?.kind === "listen" && { listen_only: true }),
+            ...(missing.length > 0 && { missing_samples: missing }),
         });
         void watcher.check();
         return restored;
@@ -147,6 +159,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         setMessage,
         watch: () => void watcher.check(),
         home: options.home,
+        applications: options.applications,
         onChange: () => onChange?.(),
     });
     projects = shown;

@@ -1,9 +1,10 @@
 // A project of the user, with this computer's files: its branches, its versions, and what each one changed.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import type { Zoom } from "@/app/projects/history/arrangement";
 import { ArrangementView, type HistoryLane } from "@/app/projects/history/components/ArrangementView";
 import { BranchVersions } from "@/app/projects/history/components/BranchVersions";
+import { useToast } from "@/components/ToastProvider";
 import { ChoiceChips } from "@/components/ui/ChoiceChips";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
@@ -19,6 +20,7 @@ import { ask, useAct, type Act } from "../useAct";
 import { useLocalProjects } from "../useLocalProjects";
 import { BranchMenu } from "./BranchMenu";
 import { FilesHere } from "./FilesHere";
+import { RestoreDialog } from "./RestoreDialog";
 import { labelOf, selectionOf, type Selection } from "./lanes";
 import { Sidebar } from "./Sidebar";
 import { useProjectHistory, type ProjectHistory } from "./useProjectHistory";
@@ -57,16 +59,29 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
     const [asked, setAsked] = useSearchParams();
     const selection = selectionOf(history.lanes ?? [], { versionId: asked.get("version"), branchId: asked.get("branch") }, files.find(({ file }) => file === card?.file)?.branchId ?? null);
     const pick = (what: "version" | "branch", id: string) => setAsked({ [what]: id }, { replace: true });
+    const shownVersion = selection?.version ?? null;
+    const canRestore = shownVersion !== null && restoring === null && !waiting.some(({ versionId }) => versionId === shownVersion.entry.version.id);
+    // In the address, so that the menu leads to it too.
+    const isRestoreOpen = asked.has("restore") && canRestore && shownVersion.entry.version.id === asked.get("version");
+    // As from the menu. Left in the address, it would open by itself at the end.
+    const isRefused = asked.has("restore") && restoring !== null;
+    const { error: tell } = useToast();
+    useEffect(() => {
+        if (!isRefused) return;
+        tell("This project is being restored already. Wait for it to end, or cancel it.");
+        setAsked((now) => new URLSearchParams([...now].filter(([key]) => key !== "restore")), { replace: true });
+    }, [isRefused, tell, setAsked]);
+    const name = history.name ?? card?.name ?? elsewhere?.name ?? "Project";
     const problem = projects.problem ?? (history.lanes !== null && history.error ? errorMessage(history.error) : null);
 
     return (
         <main className="flex flex-col gap-5">
             <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-                <h1 className="min-w-0 font-display text-3xl leading-none font-extrabold tracking-[-0.02em] break-words uppercase lining-nums">{history.name ?? card?.name ?? elsewhere?.name ?? "Project"}</h1>
+                <h1 className="min-w-0 font-display text-3xl leading-none font-extrabold tracking-[-0.02em] break-words uppercase lining-nums">{name}</h1>
                 {selection && (
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <BranchMenu branches={history.lanes!.map(({ branch }) => branch)} shown={selection.lane.branch} onPick={(id) => pick("branch", id)} />
-                        <OpenButton projectId={projectId} selection={selection} files={files} isWaiting={isWaiting(selection, waiting)} isRestoring={restoring !== null} act={act} />
+                        <OpenButton selection={selection} files={files} act={act} />
                     </div>
                 )}
             </header>
@@ -74,7 +89,7 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
             <Notice state={restoring ?? card?.state ?? null} projectId={projectId} card={card} isChecked={projects.isChecked} act={act} />
             <History history={history} projectId={projectId} selection={selection} onPick={(id) => pick("version", id)} />
             <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_21.25rem]">
-                <div className="min-w-0">{selection && <Selected history={history} selection={selection} files={files} onWriting={(id) => pick("version", id)} />}</div>
+                <div className="min-w-0">{selection && <Selected history={history} selection={selection} files={files} onWriting={(id) => pick("version", id)} onRestore={canRestore ? (id) => setAsked({ version: id, restore: "1" }, { replace: true }) : null} />}</div>
                 <div className="flex min-w-0 flex-col gap-5">
                     {selection?.lane.versions && selection.version && (
                         <BranchVersions branchName={selection.lane.branch.name} versions={selection.lane.versions} selectedId={selection.version.entry.version.id} onSelect={(id) => pick("version", id)} />
@@ -82,32 +97,43 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                     <FilesHere projectId={projectId} files={files} versionOf={(id) => labelOf(history.lanes ?? [], id)} act={act} />
                 </div>
             </div>
+            {isRestoreOpen && (
+                <RestoreDialog
+                    key={shownVersion.entry.version.id}
+                    projectId={projectId}
+                    projectName={name}
+                    version={shownVersion}
+                    branchName={selection!.lane.branch.name}
+                    isLatest={selection!.lane.versions?.[0] === shownVersion}
+                    branchNames={history.lanes!.map(({ branch }) => branch.name)}
+                    act={act}
+                    onClose={() => pick("version", shownVersion.entry.version.id)}
+                />
+            )}
         </main>
     );
 }
 
-const isWaiting = ({ version }: Selection, waiting: LocalProjects["waiting"]) => waiting.some(({ versionId }) => versionId === version?.entry.version.id);
-const fileHolding = (files: readonly ProjectFile[], versionId: string) => files.find((file) => file.isThere && file.versionId === versionId && !file.isOther);
+/** To go on with it: not one just to listen to. One the user stopped versioning may have changed since, so it comes last. */
+function fileHolding(files: readonly ProjectFile[], versionId: string): ProjectFile | undefined {
+    const holding = files.filter((file) => file.isThere && file.versionId === versionId && !file.isOther && !file.isListenOnly);
+    return holding.find(({ isStopped }) => !isStopped) ?? holding[0];
+}
 
 interface OpenProps {
-    projectId: string;
     selection: Selection;
     files: readonly ProjectFile[];
-    isWaiting: boolean;
-    isRestoring: boolean;
     act: Act;
 }
 
-/** Opens the version shown, never by changing the user's file into it. */
-function OpenButton({ projectId, selection: { version }, files, isWaiting, isRestoring, act }: OpenProps) {
-    if (!version) return null;
-    const { id: versionId, source_daw: savedIn } = version.entry.version;
-    const here = fileHolding(files, versionId);
-    // Only its file has it, and that one isn't there any more: nothing to bring yet.
-    if (!here && (isWaiting || isRestoring)) return null;
-    const dawName = here?.dawName ?? savedIn;
-    const label = [here ? "Open" : `Open ${version.label}`, ...(dawName ? [`in ${dawName}`] : [])].join(" ");
-    return <ActionButton key={versionId} button={{ label, action: { type: "open_version", projectId, versionId }, variant: "secondary" }} act={act} />;
+/** The file whose next save goes on this branch. */
+const fileOn = (files: readonly ProjectFile[], branchId: string) => files.find((file) => file.isThere && file.branchId === branchId && !file.isListenOnly && !file.isStopped);
+
+/** Opens the file that holds the version shown, or that will make the first of its branch. Without one, a version has to be restored. */
+function OpenButton({ selection: { lane, version }, files, act }: OpenProps) {
+    const here = version ? fileHolding(files, version.entry.version.id) : lane.versions && fileOn(files, lane.branch.id);
+    if (!here?.dawName) return null;
+    return <ActionButton key={here.file} button={{ label: `Open in ${here.dawName}`, action: { type: "open", file: here.file }, variant: "secondary" }} act={act} />;
 }
 
 /** What is going on with the project, or needs the user. */
@@ -152,13 +178,22 @@ function History({ history: { lanes, error, retry }, projectId, selection, onPic
     );
 }
 
-function Selected({ history: { lanes }, selection: { lane, version }, files, onWriting }: { history: ProjectHistory; selection: Selection; files: readonly ProjectFile[]; onWriting: (versionId: string) => void }) {
+interface SelectedProps {
+    history: ProjectHistory;
+    selection: Selection;
+    files: readonly ProjectFile[];
+    onWriting: (versionId: string) => void;
+    /** null: the version can't be brought back now. */
+    onRestore: ((versionId: string) => void) | null;
+}
+
+function Selected({ history: { lanes }, selection: { lane, version }, files, onWriting, onRestore }: SelectedProps) {
     const { data: me } = useCurrentUser();
     const { branch, versions } = lane;
     if (!version) {
         // While it loads, or nothing at all is saved, the arrangement says so.
         if (!versions || lanes!.every((other) => !other.versions?.length)) return null;
-        return <p className="border border-line px-6 py-5 text-sm text-foreground-muted">No version on {branch.name} yet.</p>;
+        return <p className="border border-line px-6 py-5 text-sm text-foreground-muted">No version on {branch.name} yet.{fileOn(files, branch.id) && " Your next save makes its first."}</p>;
     }
     const { version: saved, compared_to_version_id: comparedTo } = version.entry;
     return (
@@ -169,6 +204,7 @@ function Selected({ history: { lanes }, selection: { lane, version }, files, onW
             comparedTo={labelOf(lanes!, comparedTo, branch.id)}
             isMine={me !== undefined && saved.author?.id === me.id}
             isHere={fileHolding(files, saved.id) !== undefined}
+            onRestore={onRestore && (() => onRestore(saved.id))}
             onWriting={() => onWriting(saved.id)}
             onMessage={(message) => ask({ type: "set_message", versionId: saved.id, message })}
         />

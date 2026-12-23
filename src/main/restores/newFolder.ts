@@ -26,11 +26,18 @@ const exists = (path: string) =>
         },
     );
 
-/** "Night Drive-1a2b3c4d": the project's name, and which version it is. */
-function folderName(projectName: string, versionId: string): string {
+/** "Night Drive (V11)": the project's name, and which version it is if that is known. */
+export function folderName(projectName: string, label: string | null = null): string {
     // Not hidden: a DAW may not look for samples there.
     const name = safeSegment(projectName.slice(0, MAX_NAME_LENGTH).replace(/\p{Surrogate}/gu, "").replace(/^[. ]+/, "").trim() || "Project");
-    return `${name}-${versionId.slice(0, 8)}`;
+    return label === null ? name : `${name} (${label})`;
+}
+
+/** An earlier restore may hold the user's changes: never reused. */
+export async function freeFolder(parent: string, name: string): Promise<string> {
+    let folder = join(parent, name);
+    for (let copy = 2; (await exists(folder)) || active.has(folder); copy += 1) folder = join(parent, `${name} (${copy})`);
+    return folder;
 }
 
 export class NewFolder {
@@ -42,14 +49,11 @@ export class NewFolder {
         private readonly versionId: string,
     ) {}
 
-    static async create(parent: string, projectName: string, versionId: string): Promise<NewFolder> {
-        const name = folderName(projectName, versionId);
+    static async create(parent: string, name: string, versionId: string): Promise<NewFolder> {
         try {
             await mkdir(parent, { recursive: true });
             await deleteAbandoned(parent);
-            // An earlier restore may hold the user's changes: never reused.
-            let final = join(parent, name);
-            for (let copy = 2; (await exists(final)) || active.has(final); copy += 1) final = join(parent, `${name} (${copy})`);
+            const final = await freeFolder(parent, name);
             const folder = new NewFolder(join(parent, `.${name}.partial-${randomBytes(4).toString("hex")}`), final, versionId);
             active.add(folder.partial).add(folder.final);
             await folder.start();

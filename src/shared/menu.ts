@@ -44,7 +44,7 @@ export interface MenuState {
 }
 
 /** What the menu opens in the app's window. */
-export type MenuTarget = { page: "home" | "settings" } | { page: "project"; projectId: string };
+export type MenuTarget = { page: "home" | "settings" } | { page: "project"; projectId: string } | { page: "restore"; projectId: string; versionId: string };
 
 export interface MenuBridge {
     read(): Promise<MenuState | null>;

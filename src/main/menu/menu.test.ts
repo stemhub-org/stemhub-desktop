@@ -151,6 +151,7 @@ describe("the menu", () => {
         ["the message to write", MENU_CHANNELS.writeMessage, undefined, writeMessage],
         ["the app", MENU_CHANNELS.open, { page: "home" }, openApp],
         ["a project", MENU_CHANNELS.open, { page: "project", projectId: PROJECT }, openApp],
+        ["a version to restore", MENU_CHANNELS.open, { page: "restore", projectId: PROJECT, versionId: PROJECT }, openApp],
         ["the end", MENU_CHANNELS.quit, undefined, quit],
     ])("closes, then goes to %s", (_name, channel, value, action) => {
         menu.toggle();
@@ -163,7 +164,7 @@ describe("the menu", () => {
         menu.toggle();
         for (const height of [420.2, 99_999, 0, "90"]) ask(MENU_CHANNELS.resize, height);
         expect(windows[0]!.resize.mock.calls).toEqual([[421], [1000]]);
-        for (const target of [null, { page: "admin" }, { page: "project", projectId: "../login" }]) ask(MENU_CHANNELS.open, target);
+        for (const target of [null, { page: "admin" }, { page: "project", projectId: "../login" }, { page: "restore", projectId: PROJECT, versionId: "x&y" }]) ask(MENU_CHANNELS.open, target);
         expect(openApp).not.toHaveBeenCalled();
     });
 

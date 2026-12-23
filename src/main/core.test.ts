@@ -1,14 +1,15 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RestoreThen } from "../shared/projects";
 import { openCore, type Core } from "./core";
 import { Session } from "./session";
 import { WorkingCopies } from "./workingCopies";
 
-const ids = { user: randomUUID(), project: randomUUID(), branch: randomUUID(), version: randomUUID() };
+const ids = { user: randomUUID(), project: randomUUID(), branch: randomUUID(), version: randomUUID(), newBranch: randomUUID() };
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const manifest = {
     manifest_version: 3,
@@ -37,17 +38,18 @@ let session: Session;
 let core: Core;
 const requests = vi.fn();
 const checks = vi.fn();
+const onCreateBranch = vi.fn();
 const onMe = vi.fn();
 const onProjects = vi.fn();
 const onAutoSaved = vi.fn();
 const onDescribed = vi.fn();
 const open = () =>
-    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: [join(root, "Desktop")] });
+    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: [join(root, "Desktop")] });
 
 beforeEach(async () => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-core-")));
     session = new Session({ file: join(root, "session"), cipher: { isAvailable: () => false, encrypt: () => Buffer.from(""), decrypt: () => "" } });
-    vi.stubGlobal("fetch", async (url: string, { headers }: { headers: Headers }) => {
+    vi.stubGlobal("fetch", async (url: string, { headers, method, body }: { headers: Headers; method?: string; body?: string }) => {
         const path = new URL(url).pathname;
         requests(path);
         const token = headers.get("Authorization");
@@ -58,6 +60,10 @@ beforeEach(async () => {
         if (token !== "Bearer good") return Response.json({ detail: "no" }, { status: 401 });
         if (path === "/auth/me") return Response.json({ id: ids.user, username: "me", email: "me@example.com" });
         if (path === "/projects/") return onProjects();
+        if (path === `/projects/${ids.project}/branches/` && method === "POST") {
+            onCreateBranch(JSON.parse(body!));
+            return Response.json({ id: ids.newBranch, project_id: ids.project, name: "drop ideas", created_at: "2026-12-22T10:00:00Z", start_version_id: ids.version, created_by: ids.user });
+        }
         if (path === `/projects/${ids.project}/branches/`) return Response.json([{ id: ids.branch, project_id: ids.project, name: "main", created_at: "2026-12-22T10:00:00Z", start_version_id: null, created_by: null }]);
         if (path === `/projects/${OTHER}/branches/`) return Response.json([]);
         if (path === `/versions/${ids.version}`) return Response.json(version);
@@ -69,7 +75,7 @@ beforeEach(async () => {
 afterEach(async () => {
     await core.close();
     vi.unstubAllGlobals();
-    for (const mock of [requests, checks, onMe, onProjects, onAutoSaved, onDescribed]) mock.mockReset();
+    for (const mock of [requests, checks, onCreateBranch, onMe, onProjects, onAutoSaved, onDescribed]) mock.mockReset();
     rmSync(root, { recursive: true, force: true });
 });
 
@@ -105,6 +111,23 @@ describe("the app core", () => {
         await core.workingCopies.set({ ...stopped, file: join(root, "Lost.flp") });
         const { projectFile } = await core.restore({ projectId: ids.project, versionId: ids.version, parentFolder: join(root, "Restored") });
         expect(core.workingCopies.find(projectFile)?.stopped).toBe(true);
+    });
+
+    it("goes on with a restored version as the user chose", async () => {
+        session.save("good", { remember: false });
+        const stopped = { account: ids.user, project_id: ids.project, branch_id: ids.branch, version_id: null, sha256: null, approved_outside: [], stopped: true };
+        await core.workingCopies.set({ ...stopped, file: join(root, "Song.flp") });
+        const restore = async (then: RestoreThen) => core.workingCopies.find((await core.restore({ projectId: ids.project, versionId: ids.version, parentFolder: join(root, "Restored"), then })).projectFile);
+        expect(await restore({ kind: "listen" })).toMatchObject({ branch_id: ids.branch, listen_only: true });
+        const onBranch = await restore({ kind: "new_branch", name: "drop ideas" });
+        expect(onBranch).toMatchObject({ branch_id: ids.newBranch, version_id: ids.version });
+        expect(onBranch).not.toHaveProperty("stopped");
+        expect(onCreateBranch).toHaveBeenCalledExactlyOnceWith({ name: "drop ideas", start_version_id: ids.version });
+        const goingOn = await restore({ kind: "continue" });
+        expect(goingOn).toMatchObject({ branch_id: ids.branch });
+        expect(goingOn).not.toHaveProperty("stopped");
+        await expect(restore({ kind: "new_branch", name: "MAIN" })).rejects.toThrow("This project already has a branch called MAIN.");
+        expect(readdirSync(join(root, "Restored")).toSorted()).toEqual(["Song", "Song (2)", "Song (3)"]);
     });
 
     it("sends what waits as soon as the user signs in, and forgets a refused session", async () => {

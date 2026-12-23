@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DAWS, dawFor, openProject, projectExtensions } from ".";
 
@@ -49,6 +50,10 @@ describe("openProject", () => {
     it("opens nothing else", async () => {
         const openPath = vi.fn(async () => "");
         await expect(openProject("/a/setup.command", openPath)).rejects.toThrow("not a project");
+        const folder = join(mkdtempSync(join(tmpdir(), "stemhub-daws-")), "Song.flp");
+        mkdirSync(folder);
+        await expect(openProject(folder, openPath)).rejects.toThrow("not a project");
+        rmSync(dirname(folder), { recursive: true });
         expect(openPath).not.toHaveBeenCalled();
     });
 });

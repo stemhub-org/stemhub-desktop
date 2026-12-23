@@ -4,9 +4,11 @@
  * - `samplePaths`: the paths a project holds
  * - `sampleSearch`: the file FL opens for a path
  * - `samples`: the two together, for a save and for a restore
+ * - `releases`: which FL Studio is installed
  */
 import { join } from "node:path";
 import type { DawModule } from "../daw";
+import { newerRelease } from "./releases";
 import { correctPaths, readProject } from "./samples";
 import { userDataFolder } from "./sampleSearch";
 
@@ -21,5 +23,7 @@ export const FL_STUDIO: DawModule = {
         const [, base, number] = /^(.+)_([1-9]\d?)$/.exec(name) ?? [];
         return base && number ? { base, number: Number(number) } : null;
     },
+    openingHint: "If FL Studio shows its welcome window, close it: the project opens after that.",
+    newerRelease,
     samples: { readProject, correctPaths },
 };

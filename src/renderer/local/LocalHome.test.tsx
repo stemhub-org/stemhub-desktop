@@ -38,7 +38,7 @@ const buttons = () => within(screen.getByRole("list", { name: "On this computer"
 beforeEach(() => {
     vi.clearAllMocks();
     doIt.mockResolvedValue(null);
-    window.stemhub.projects = {
+    window.stemhub.projects = { planRestore: vi.fn(),
         read,
         refresh,
         act: doIt,
@@ -146,6 +146,7 @@ describe("a project's card", () => {
         ["Not on StemHub yet", { kind: "waiting", problem: null }, []],
         ["Versioning stopped", { kind: "stopped" }, ["Start again"]],
         ["Restored copy", { kind: "restored_copy" }, [FL]],
+        ["Copy to listen to", { kind: "listen_only" }, ["Restore to this computer", FL]],
         ["No longer on StemHub", { kind: "gone" }, [FL]],
         ["Branch deleted", { kind: "branch_gone" }, [FL]],
         ["No version yet", { kind: "empty" }, [FL]],

@@ -85,6 +85,10 @@ describe("readProject", () => {
         expect(await only(path)).toMatchObject({ state: "found", file });
     });
 
+    it.each(["\\\\host\\share\\Plugins\\Fruity\\x.wav", "//host/share/FL Studio.app/Contents/x.wav"])("never takes one on the network for one of FL Studio's: %s", async (path) => {
+        expect(await only(path)).toMatchObject({ state: "network" });
+    });
+
     it("gives names a saved version accepts", async () => {
         expect(await only("/Users/me/take 12:00\\b.wav")).toMatchObject({ name: "take 12_00_b.wav" });
         const long = (await only(`/Users/me/${"long".repeat(100)}.wav`))!.name;

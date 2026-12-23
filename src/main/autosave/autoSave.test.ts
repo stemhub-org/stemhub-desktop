@@ -448,6 +448,41 @@ describe("a project the user stopped", () => {
     });
 });
 
+describe("a copy to listen to", () => {
+    const listened = async () => {
+        const file = await known("Projects/Night Drive (V1)/Night Drive.flp");
+        await copies.set({ ...copies.find(file)!, listen_only: true });
+        return file;
+    };
+
+    it("gets no versions, nor do its next files", async () => {
+        await listened();
+        await settled();
+        const before = server.messagesOf(MAIN).length;
+        save("Projects/Night Drive (V1)/Night Drive.flp", "more");
+        save("Projects/Night Drive (V1)/Night Drive_2.flp", "next");
+        await settled();
+        expect(server.messagesOf(MAIN)).toHaveLength(before);
+        expect(copies.find(join(root, "Projects", "Night Drive (V1)", "Night Drive_2.flp"))).toMatchObject({ project_id: PROJECT, listen_only: true });
+    });
+
+    it("stays without versions out of its folder when the user stopped the project", async () => {
+        const file = await listened();
+        await copies.set({ ...copies.find(file)!, file: join(root, "Projects", "Song.flp"), listen_only: false, stopped: true });
+        const taken = save("Projects/Night Drive.flp", "first");
+        await settled();
+        expect(copies.find(taken)).toMatchObject({ project_id: PROJECT, stopped: true });
+    });
+
+    it("gets versions once it is taken out of its folder", async () => {
+        await listened();
+        const taken = save("Projects/Night Drive.flp", "first");
+        await settled();
+        expect(copies.find(taken)).toMatchObject({ project_id: PROJECT });
+        expect(copies.find(taken)).not.toHaveProperty("listen_only");
+    });
+});
+
 describe("a pause", () => {
     it("makes no version, then one of each file as it is at the end", async () => {
         const file = await known("Projects/Song.flp");

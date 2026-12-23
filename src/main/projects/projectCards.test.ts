@@ -11,7 +11,7 @@ const ME = "me";
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const SAVED = "2026-12-20T12:00:00Z";
 const copy = (more: Partial<WorkingCopy> = {}): WorkingCopy => ({ file: "/Music/Song.flp", account: ME, project_id: "p", branch_id: "main", version_id: "v2", sha256: "x", approved_outside: [], ...more });
-const head = (more: Partial<Head> = {}): Head => ({ versionId: "v2", author: { id: ME, name: null }, savedAt: SAVED, isFirst: false, missingSamples: [], ...more });
+const head = (more: Partial<Head> = {}): Head => ({ versionId: "v2", branchId: "main", author: { id: ME, name: null }, savedAt: SAVED, isFirst: false, missingSamples: [], ...more });
 const there: Presence = { isThere: true, drive: null, isRestored: false };
 const restored: Presence = { ...there, isRestored: true };
 const gone: Presence = { ...there, isThere: false };
@@ -31,7 +31,6 @@ const cardsOf = (more: Partial<Known> = {}, presence: Record<string, Presence> =
         presence: new Map(copies.map(({ file }) => [file, presence[file] ?? there])),
         server: server(),
         restoring: new Map(),
-        uncorrected: new Map(),
         labelOf: (folder) => folder,
         ...more,
     });
@@ -122,8 +121,16 @@ describe("a project with several files", () => {
         expect(cardsOf({ copies: [{ ...brought, stopped: true }, { ...old, stopped: true }] }, presence).map(({ state }) => state.kind)).toEqual(["stopped", "restored_copy"]);
     });
 
+    it("never takes a copy to listen to for the project, unless there is nothing else", () => {
+        const listened = { ...brought, version_id: "v2", listen_only: true };
+        expect(cardsOf({ copies: [listened, { ...old, version_id: "v1" }] }, presence).map(({ id, state }) => [id, state.kind])).toEqual([["p", "newer"], [listened.file, "listen_only"]]);
+        expect(cardsOf({ copies: [listened, old] }, { ...presence, [old.file]: gone }).map(({ file, state }) => [file, state.kind])).toEqual([[old.file, "missing"], [listened.file, "listen_only"]]);
+        expect(cardsOf({ copies: [listened, { ...old, stopped: true }] }, presence).map(({ state }) => state.kind)).toEqual(["stopped", "listen_only"]);
+        expect(cardsOf({ copies: [listened] }, presence).map(({ id, state }) => [id, state.kind])).toEqual([["p", "listen_only"]]);
+    });
+
     it("lists the samples a restore couldn't put right", () => {
-        const known = { copies: [copy()], server: server({ main: head({ missingSamples: ["a.wav"] }) }), uncorrected: new Map([["/Music/Song.flp", ["a.wav", "b.wav"]]]) };
+        const known = { copies: [copy({ missing_samples: ["a.wav", "b.wav"] })], server: server({ main: head({ missingSamples: ["a.wav"] }) }) };
         expect(cardsOf(known)[0]!.missingSamples).toEqual(["a.wav", "b.wav"]);
     });
 });

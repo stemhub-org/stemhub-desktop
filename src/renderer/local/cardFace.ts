@@ -32,7 +32,7 @@ const DISCARD = {
 const plain = (led: LedStatus, label: string, more: Partial<CardFace> = {}): CardFace => ({ led, label, tone: "plain", text: null, buttons: [], ...more });
 const alert = (label: string, more: Partial<CardFace>): CardFace => plain("failed", label, { tone: "alert", ...more });
 
-export function faceOf({ state, projectId, file, dawName }: ProjectCard, isChecked: boolean): CardFace {
+export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isChecked: boolean): CardFace {
     const open: CardButton[] = dawName === null ? [] : [{ label: `Open in ${dawName}`, action: { type: "open", file }, variant: "ghost" }];
     const forProject = (type: "stop" | "resume" | "restore" | "cancel_restore", label: string, variant: CardButton["variant"] = "secondary"): CardButton[] =>
         projectId === null ? [] : [{ label, action: { type, projectId }, variant }];
@@ -74,6 +74,9 @@ export function faceOf({ state, projectId, file, dawName }: ProjectCard, isCheck
             return plain("idle", "Versioning stopped", { text: "Its versions stay on StemHub. New saves aren't sent.", buttons: forProject("resume", "Start again") });
         case "restored_copy":
             return plain("idle", "Restored copy", { buttons: open });
+        case "listen_only":
+            // The project itself, when nothing else of it is here.
+            return plain("idle", "Copy to listen to", { text: "StemHub saves no versions from it.", buttons: [...(id === projectId ? forProject("restore", "Restore to this computer") : []), ...open] });
         case "gone":
             return alert("No longer on StemHub", { text: "It was deleted, or you no longer have access. Your file stays on this computer.", buttons: open });
         case "branch_gone":

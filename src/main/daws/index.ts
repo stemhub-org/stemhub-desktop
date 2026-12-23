@@ -1,4 +1,5 @@
 // The DAWs the app knows. To add one: write its module, and list it here.
+import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { ABLETON_LIVE } from "./abletonLive";
 import type { DawModule } from "./daw";
@@ -26,7 +27,8 @@ export function dawFor(file: string): DawModule | null {
 export async function openProject(file: string, openPath: (file: string) => Promise<string>): Promise<void> {
     const daw = dawFor(file);
     // Anything else could be a program.
-    if (!daw) throw new Error("This file is not a project StemHub can open.");
+    const isFolder = await stat(file).then((stats) => stats.isDirectory(), () => false);
+    if (!daw || isFolder) throw new Error("This file is not a project StemHub can open.");
     const failure = await openPath(file);
     if (failure) throw new Error(`${daw.name} didn't open the project. Check that it is installed on this computer.`, { cause: failure });
 }

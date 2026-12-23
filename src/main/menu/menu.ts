@@ -15,7 +15,7 @@ export const PAUSE_MS = 60 * 60_000;
 const REOPEN_MS = 250;
 const MAX_HEIGHT = 1_000;
 
-const targetSchema = z.union([z.object({ page: z.enum(["home", "settings"]) }), z.object({ page: z.literal("project"), projectId: z.guid() })]);
+const targetSchema = z.union([z.object({ page: z.enum(["home", "settings"]) }), z.object({ page: z.literal("project"), projectId: z.guid() }), z.object({ page: z.literal("restore"), projectId: z.guid(), versionId: z.guid() })]);
 
 interface MenuEvent {
     senderFrame: { url: string } | null;

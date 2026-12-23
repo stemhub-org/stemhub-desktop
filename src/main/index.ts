@@ -7,6 +7,7 @@ import { openCore, type Core } from "./core";
 import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
+import { applicationFolders } from "./files/applications";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
 import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
@@ -131,7 +132,10 @@ async function choose(title: string, more: OpenDialogOptions): Promise<string | 
 }
 
 const DIALOGS: Dialogs = {
-    chooseFolder: () => choose("Choose the folder your projects are in", { buttonLabel: "Add folder", properties: ["openDirectory"] }),
+    chooseFolder: (purpose) =>
+        purpose === "projects"
+            ? choose("Choose the folder your projects are in", { buttonLabel: "Add folder", properties: ["openDirectory"] })
+            : choose("Choose where to restore the version", { buttonLabel: "Choose", properties: ["openDirectory", "createDirectory"] }),
     chooseFile: ({ extensions, dawName }) => choose("Find the project file", { properties: ["openFile"], filters: [{ name: dawName, extensions: [...extensions] }] }),
 };
 
@@ -151,6 +155,7 @@ const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
 /** undefined: the page it is on. */
 function pathOf(target: MenuTarget): string | undefined {
     if (target.page === "project") return `/local/projects/${target.projectId}`;
+    if (target.page === "restore") return `/local/projects/${target.projectId}?version=${target.versionId}&restore=1`;
     return target.page === "settings" ? "/dashboard/settings" : undefined;
 }
 
@@ -205,6 +210,7 @@ function startCore(session: Session): void {
         appData: app.getPath("userData"),
         documents: app.getPath("documents"),
         home: app.getPath("home"),
+        applications: applicationFolders(process.platform, app.getPath("home"), process.env),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
         onChange: () => {

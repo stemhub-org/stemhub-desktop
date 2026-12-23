@@ -5,6 +5,7 @@ export const PROJECTS_CHANNELS = {
     changed: "projects:changed",
     refresh: "projects:refresh",
     act: "projects:act",
+    planRestore: "projects:plan-restore",
 } as const;
 
 /**
@@ -18,6 +19,7 @@ export const PROJECTS_CHANNELS = {
  * - sending, waiting: a version is only on this computer yet
  * - stopped: the user wants no more versions of it
  * - restored_copy: a version brought back next to the project
+ * - listen_only: a version brought back just to listen to it; no versions are made of it
  * - gone: StemHub no longer has it, or not for this user
  * - branch_gone: the branch it was on was deleted; its next version makes a new one
  * - unchecked: StemHub wasn't reached
@@ -36,7 +38,7 @@ export type ProjectState =
     | { kind: "sending"; done: number; total: number }
     | { kind: "waiting"; problem: string | null }
     | { kind: "newer"; author: string | null; isMine: boolean }
-    | { kind: "stopped" | "restored_copy" | "gone" | "branch_gone" | "unchecked" | "empty" | "new_project" | "up_to_date" };
+    | { kind: "stopped" | "restored_copy" | "listen_only" | "gone" | "branch_gone" | "unchecked" | "empty" | "new_project" | "up_to_date" };
 
 export interface ProjectCard {
     /** The same from one time to the next. */
@@ -70,6 +72,10 @@ export interface ProjectFile {
     isThere: boolean;
     /** The user wants no more versions of it. */
     isStopped: boolean;
+    /** Brought back just to listen to it: no versions are made of it. */
+    isListenOnly: boolean;
+    /** Those the DAW may not find since it was brought here. */
+    missingSamples: readonly string[];
 }
 
 /** A version that is only on this computer yet. */
@@ -111,11 +117,43 @@ export interface LocalProjects {
     problem: string | null;
 }
 
+/** As long as StemHub keeps it. */
+export const MAX_BRANCH_NAME_LENGTH = 255;
+
+/** What the user does with a version once it is on this computer. */
+export type RestoreThen =
+    /** Goes on with the version's branch. */
+    | { kind: "continue" }
+    | { kind: "new_branch"; name: string }
+    /** No versions are made of it. */
+    | { kind: "listen" };
+
+export interface RestoreRequested {
+    projectId: string;
+    versionId: string;
+    /** The version's, on its branch: it names the folder. null while it isn't known. */
+    number: number | null;
+}
+
+/** What the user is told before a version is brought back. */
+export interface RestorePlan {
+    /** The new folder, shortened, to show. */
+    folder: string;
+    /** The DAW that opens it. */
+    dawName: string | null;
+    /** What may be in the way when that DAW opens it, or null. */
+    openingHint: string | null;
+    /** When it was saved with a later release of the DAW than this computer's: the two, as they are called. */
+    newer: { saved: string; here: string } | null;
+}
+
 export type ProjectAction =
     /** In its DAW. */
     | { type: "open"; file: string }
-    /** Where it is on this computer, or else in a new folder of its own. */
-    | { type: "open_version"; projectId: string; versionId: string }
+    /** In a new folder of its own: no file of the user's is ever replaced. `isOpened`: in its DAW, once it is there. */
+    | ({ type: "restore_version"; then: RestoreThen; isOpened: boolean } & RestoreRequested)
+    /** Asks in which folder the project's versions are to be restored. */
+    | { type: "choose_restore_folder"; projectId: string }
     /** null: no message. */
     | { type: "set_message"; versionId: string; message: string | null }
     | { type: "stop" | "resume" | "restore" | "cancel_restore"; projectId: string }
@@ -137,4 +175,6 @@ export interface ProjectsBridge {
     onChange(listener: () => void): () => void;
     /** Gives why it couldn't be done, or null. */
     act(action: ProjectAction): Promise<string | null>;
+    /** What restoring a version would do, or why it can't be. */
+    planRestore(version: RestoreRequested): Promise<RestorePlan | { problem: string }>;
 }

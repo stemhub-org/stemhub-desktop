@@ -14,6 +14,14 @@ export interface DawModule {
     /** For a project saved with "Save new version", whose name the DAW makes from the last one's:
      * "Song_3" is number 3 of "Song". null for any other name. */
     newVersionName?(name: string): { base: string; number: number } | null;
+    /** What may be in the way when it opens a project, to tell the user. */
+    readonly openingHint?: string;
+    /**
+     * For a project saved with a later release than this computer's, which may not open it: the two, as the user
+     * knows them. null when there is nothing to say, or no telling. `savedWith` is what `readProject` gave,
+     * `applications` the folders where programs are installed.
+     */
+    newerRelease?(savedWith: string, applications: readonly string[]): Promise<{ saved: string; here: string } | null>;
     /** null while the app can save its projects, but not look inside them. */
     readonly samples: SampleSupport | null;
 }

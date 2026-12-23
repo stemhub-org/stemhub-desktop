@@ -95,6 +95,12 @@ describe("SaveQueue", () => {
         expect(server.messagesOf(MAIN)).toEqual(["one", "two"]);
     });
 
+    it("forgets the samples missing since a restore: the new version tells its own", async () => {
+        await copies.update((copy) => ({ ...copy, missing_samples: ["kick.wav"] }));
+        await save("one");
+        expect(copies.find(file)).not.toHaveProperty("missing_samples");
+    });
+
     it("leaves a file stopped when that is asked while it is copied", async () => {
         writeFileSync(file, "project one");
         const saving = queue.save({ projectFile: file, message: null, onProgress: () => void copies.update((copy) => ({ ...copy, stopped: true })) });

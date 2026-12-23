@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { restoreVersion, type RestoreOptions } from ".";
+import { plannedFolder, readVersionFiles, restoreVersion, type RestoreOptions } from ".";
 import { ApiError, networkError } from "../api/errors";
 import type { Version } from "../api/schemas";
 import { samplePathsIn } from "../daws/flStudio/samplePaths";
@@ -21,7 +21,7 @@ vi.mock("node:fs/promises", async (original) => {
 });
 
 const VERSION_ID = "1a2b3c4d-1111-4111-8111-111111111111";
-const FOLDER = "Song-1a2b3c4d";
+const FOLDER = "Song";
 const sha = (content: string | Uint8Array) => createHash("sha256").update(content).digest("hex");
 
 let root: string;
@@ -90,6 +90,28 @@ describe("restoreVersion", () => {
         expect(text(".stemhub-restored")).toBe(VERSION_ID);
         expect(api.downloadFile).toHaveBeenCalledTimes(4);
         expect(onProgress.mock.calls).toEqual([0, 1, 2, 3, 4, 5].map((done) => [done, 5]));
+    });
+
+    it("names the folder after the version, as planned", async () => {
+        const api = serverWith("flp", {}, []);
+        const files = readVersionFiles((await api.getVersion()).manifest_json);
+        for (const name of ["Song (V11)", "Song (V11) (2)"]) {
+            expect(await plannedFolder(parent, files, "V11")).toBe(join(parent, name));
+            const { folder } = await restoreVersion({ projectId: "p", versionId: VERSION_ID, parentFolder: parent, label: "V11" }, { api, documents: root });
+            expect(folder).toBe(join(parent, name));
+        }
+        expect(await plannedFolder(parent, files, null)).toBe(join(parent, "Song"));
+    });
+
+    it("restores nothing when what comes with it fails", async () => {
+        const seen: string[][] = [];
+        const beforeEnd = async () => {
+            seen.push(readdirSync(parent).map((name) => name.split(".partial")[0]!));
+            throw new Error("no branch");
+        };
+        await expect(restore(serverWith("flp", {}, []), { beforeEnd })).rejects.toThrow("no branch");
+        expect(seen).toEqual([[".Song"]]);
+        expect(readdirSync(parent)).toEqual([]);
     });
 
     it("never touches an earlier restore", async () => {

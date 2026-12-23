@@ -9,7 +9,7 @@ type Listener = (event: { senderFrame: { url: string } | null }, ...args: unknow
 let listeners: Map<string, Listener>;
 let isOpen: boolean;
 let served: ServedProjects;
-const core = { read: vi.fn(async () => "projects"), refresh: vi.fn(async () => undefined), act: vi.fn(async () => null) };
+const core = { read: vi.fn(async () => "projects"), refresh: vi.fn(async () => undefined), act: vi.fn(async () => null), planRestore: vi.fn(async () => "plan") };
 const send = vi.fn();
 const dialogs = { chooseFolder: vi.fn(), chooseFile: vi.fn() };
 const openPath = vi.fn();
@@ -37,17 +37,28 @@ it("answers the app's own pages only", async () => {
 });
 
 it("does what is asked, once the core is open", async () => {
-    const actions = [{ type: "open", file: "/a.flp" }, { type: "restore", projectId: ID }, { type: "discard", versionId: ID }, { type: "answer", file: "/a.flp", projectId: null }, { type: "remove_folder", path: "/Music" }, { type: "open_version", projectId: ID, versionId: ID }, { type: "set_message", versionId: ID, message: null }, { type: "set_message", versionId: ID, message: "x".repeat(500) }];
+    const actions = [{ type: "open", file: "/a.flp" }, { type: "restore", projectId: ID }, { type: "discard", versionId: ID }, { type: "answer", file: "/a.flp", projectId: null }, { type: "remove_folder", path: "/Music" }, { type: "choose_restore_folder", projectId: ID }, ...[{ kind: "continue" }, { kind: "listen" }, { kind: "new_branch", name: "drop ideas" }].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: 11, then, isOpened: true })), { type: "set_message", versionId: ID, message: null }, { type: "set_message", versionId: ID, message: "x".repeat(500) }];
     for (const action of actions) {
         expect(await ask(PROJECTS_CHANNELS.act, action)).toBeNull();
         expect(core.act).toHaveBeenLastCalledWith(action, dialogs, openPath);
     }
     const calls = core.act.mock.calls.length;
-    for (const wrong of [null, { type: "delete" }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "answer", file: "/a.flp" }, { type: "open_version", projectId: ID }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
+    for (const wrong of [null, { type: "delete" }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "answer", file: "/a.flp" }, { type: "choose_restore_folder" }, ...[{ kind: "new_branch", name: " " }, { kind: "new_branch", name: "x".repeat(256) }, { kind: "delete" }, undefined].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: null, then, isOpened: false })), { type: "restore_version", projectId: ID, versionId: ID, number: 0, then: { kind: "listen" }, isOpened: false }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
     isOpen = false;
     expect(ask(PROJECTS_CHANNELS.act, actions[0])).toMatch(/can't/);
     expect(ask(PROJECTS_CHANNELS.read)).toBeNull();
     expect(core.act).toHaveBeenCalledTimes(calls);
+});
+
+it("tells what restoring a version would do", async () => {
+    const version = { projectId: ID, versionId: ID, number: 3 };
+    expect(await ask(PROJECTS_CHANNELS.planRestore, version)).toBe("plan");
+    expect(core.planRestore).toHaveBeenCalledExactlyOnceWith(version);
+    expect(ask(PROJECTS_CHANNELS.planRestore, version, "https://elsewhere.test/")).toHaveProperty("problem");
+    expect(ask(PROJECTS_CHANNELS.planRestore, { ...version, versionId: "../x" })).toHaveProperty("problem");
+    isOpen = false;
+    expect(ask(PROJECTS_CHANNELS.planRestore, version)).toHaveProperty("problem");
+    expect(core.planRestore).toHaveBeenCalledOnce();
 });
 
 it("tells of many changes at once", async () => {

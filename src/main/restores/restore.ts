@@ -10,7 +10,7 @@ import { inParallel } from "../inParallel";
 import { copyIfSame, download, type Wanted } from "./download";
 import { RestoreError } from "./errors";
 import { findLocally } from "./localFiles";
-import { NewFolder } from "./newFolder";
+import { folderName, freeFolder, NewFolder } from "./newFolder";
 import { correctProject, keptSamples, missingSamples, projectFolder, readProject } from "./samples";
 import { readVersionFiles, type VersionFiles } from "./versionFiles";
 
@@ -24,6 +24,8 @@ export interface RestoreRequest {
     parentFolder: string;
     /** Folders that may hold the same samples, such as the project's current one: those aren't downloaded. */
     reuseFrom?: readonly string[];
+    /** Tells the version apart in the new folder's name, such as "V11". */
+    label?: string | null;
 }
 
 export interface RestoreOptions {
@@ -33,6 +35,8 @@ export interface RestoreOptions {
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
     retryDelays?: readonly number[];
+    /** Once all the files are there, and before the user sees them: if it fails, nothing was restored. */
+    beforeEnd?: () => Promise<void>;
 }
 
 export interface Restored {
@@ -59,10 +63,11 @@ export async function restoreVersion(request: RestoreRequest, options: RestoreOp
     const files = readVersionFiles(version.manifest_json);
     const { name } = posix.parse(files.mainPath);
     try {
-        const folder = await NewFolder.create(request.parentFolder, name, version.id);
+        const folder = await NewFolder.create(request.parentFolder, folderName(name, request.label), version.id);
         try {
             const restored = await fill(folder, files, request, options);
             options.signal?.throwIfAborted();
+            await options.beforeEnd?.();
             await folder.complete();
             return restored;
         } catch (error) {
@@ -73,6 +78,10 @@ export async function restoreVersion(request: RestoreRequest, options: RestoreOp
         throw isDiskFull(error) ? diskFull(error) : error;
     }
 }
+
+/** Where a version would go, if it was restored now. */
+export const plannedFolder = (parentFolder: string, files: VersionFiles, label: string | null): Promise<string> =>
+    freeFolder(parentFolder, folderName(posix.parse(files.mainPath).name, label));
 
 async function fill(folder: NewFolder, files: VersionFiles, request: RestoreRequest, options: RestoreOptions): Promise<Restored> {
     const { documents, signal } = options;

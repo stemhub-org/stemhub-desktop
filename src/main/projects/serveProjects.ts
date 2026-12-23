@@ -1,6 +1,6 @@
 // The Local pages' side in the app core: only the app's own pages can ask.
 import { z } from "zod";
-import { PROJECTS_CHANNELS, type ProjectAction } from "../../shared/projects";
+import { MAX_BRANCH_NAME_LENGTH, PROJECTS_CHANNELS, type ProjectAction, type RestoreThen } from "../../shared/projects";
 import { MAX_MESSAGE_LENGTH } from "../../shared/saveBox";
 import { isAppUrl } from "../routes";
 import type { Dialogs, LocalProjects } from "./localProjects";
@@ -11,9 +11,15 @@ const TELL_MS = 100;
 const file = z.string().min(1);
 const versionId = z.guid();
 const projectId = z.guid();
+const thenSchema: z.ZodType<RestoreThen> = z.discriminatedUnion("kind", [
+    z.object({ kind: z.enum(["continue", "listen"]) }),
+    z.object({ kind: z.literal("new_branch"), name: z.string().trim().min(1).max(MAX_BRANCH_NAME_LENGTH) }),
+]);
+const requestedSchema = z.object({ projectId, versionId, number: z.int().positive().nullable() });
 const actionSchema: z.ZodType<ProjectAction> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("open"), file }),
-    z.object({ type: z.literal("open_version"), projectId, versionId }),
+    requestedSchema.extend({ type: z.literal("restore_version"), then: thenSchema, isOpened: z.boolean() }),
+    z.object({ type: z.literal("choose_restore_folder"), projectId }),
     z.object({ type: z.literal("set_message"), versionId, message: z.string().max(MAX_MESSAGE_LENGTH).nullable() }),
     z.object({ type: z.enum(["stop", "resume", "restore", "cancel_restore"]), projectId }),
     z.object({ type: z.enum(["approve", "retry", "discard"]), versionId }),
@@ -36,7 +42,7 @@ interface Options {
     /** Sends to the app's window. */
     send(channel: string): void;
     /** null while the app core isn't open. */
-    projects: () => Pick<LocalProjects, "read" | "refresh" | "act"> | null;
+    projects: () => Pick<LocalProjects, "read" | "refresh" | "act" | "planRestore"> | null;
     dialogs: Dialogs;
     /** Opens a file with the application the computer has for it: an error message, or "". */
     openPath: (file: string) => Promise<string>;
@@ -60,6 +66,12 @@ export function serveProjects({ ipc, appOrigin, send, projects, dialogs, openPat
         const core = projects();
         if (!fromApp(event) || !action.success || core === null) return "StemHub can't do this now.";
         return core.act(action.data, dialogs, openPath);
+    });
+    ipc.handle(PROJECTS_CHANNELS.planRestore, (event, value) => {
+        const version = requestedSchema.safeParse(value);
+        const core = projects();
+        if (!fromApp(event) || !version.success || core === null) return { problem: "StemHub can't do this now." };
+        return core.planRestore(version.data);
     });
     return {
         changed() {

@@ -7,7 +7,7 @@ import type { Branch, Project } from "../api/schemas";
 import { dawFor } from "../daws";
 import { pathKey } from "../files/manifest";
 import { readVersionFiles } from "../restores/versionFiles";
-import type { WorkingCopies, WorkingCopy } from "../workingCopies";
+import { isFollowed, isProjectStopped, type WorkingCopies, type WorkingCopy } from "../workingCopies";
 
 const PAGE = 100;
 /** A short name starts too many others: "a" and "a new day". */
@@ -53,11 +53,14 @@ export function matchHere({ file, sha256 }: UnknownFile, copies: readonly Workin
         const isSameKind = pathKey(parse(copy.file).ext) === pathKey(parse(file).ext);
         return folderKey(copy.file) === folderKey(file) && isSameKind && pathKey(other.base) === pathKey(base) && other.number === number - 1;
     };
-    // One the user stopped passes that on, unless another is still followed.
-    const [followed, stopped] = [copies.filter((copy) => !copy.stopped), copies.filter((copy) => copy.stopped)];
-    const inOrder = [...followed, ...stopped];
+    // One without versions passes that on, unless another is still followed.
+    const inOrder = [...copies.filter(isFollowed), ...copies.filter((copy) => !isFollowed(copy))];
     const known = inOrder.find((copy) => copy.sha256 === sha256) ?? inOrder.find(isPrevious);
-    return known ? { ...known, file } : null;
+    if (!known) return null;
+    if (!known.listen_only || folderKey(known.file) === folderKey(file)) return { ...known, file };
+    // Taken out of the folder it was brought to, it is there to be worked on, as the rest of its project.
+    const { listen_only: _brought, ...copy } = known;
+    return { ...copy, file, ...(isProjectStopped(copies, known.project_id) && { stopped: true }) };
 }
 
 /** Asks the server about the projects with this file's name. */
@@ -122,7 +125,7 @@ export async function copyFor(
     { account, api }: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions"> },
 ): Promise<WorkingCopy> {
     const source = from === null ? null : workingCopies.find(from);
-    if (source?.project_id === projectId && source.account === account) return { ...source, file, stopped: false };
+    if (source?.project_id === projectId && source.account === account) return { ...source, file, stopped: false, listen_only: false };
     const main = mainOf(await api.listBranches(projectId));
     if (!main) throw new Error("This project has no branch to save on.");
     const [latest] = await api.listVersions(main.id, { limit: 1 });

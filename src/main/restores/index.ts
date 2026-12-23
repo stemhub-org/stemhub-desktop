@@ -6,4 +6,5 @@
  * - `newFolder`: the folder, hidden until it is complete
  */
 export { RestoreError, type RestoreErrorKind } from "./errors";
-export { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restore";
+export { plannedFolder, restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restore";
+export { readVersionFiles } from "./versionFiles";
