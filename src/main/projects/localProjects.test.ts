@@ -25,6 +25,7 @@ const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry
 const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn() };
 const names = { knownNumber: vi.fn<(branch: string, version: string) => number | null>(), numberOf: vi.fn<() => Promise<number | null>>() };
 const restore = vi.fn<LocalProjectsOptions["restore"]>();
+const setMessage = vi.fn<LocalProjectsOptions["setMessage"]>();
 const watch = vi.fn();
 const onChange = vi.fn();
 const dialogs = { chooseFolder: vi.fn<() => Promise<string | null>>(), chooseFile: vi.fn<(options: object) => Promise<string | null>>() };
@@ -60,7 +61,7 @@ beforeEach(async () => {
     copies = await WorkingCopies.open(join(root, "app", "copies.json"));
     folders = await WatchedFolders.open(join(root, "app", "folders.json"), { home: root, usual: [join(root, "Projects")] });
     const signedIn = async () => ({ account: account!, api: server });
-    projects = new LocalProjects({ workingCopies: copies, queue, autoSave, names, folders, signedIn, knownAccount: () => account, restore, watch, home: root, onChange });
+    projects = new LocalProjects({ workingCopies: copies, queue, autoSave, names, folders, signedIn, knownAccount: () => account, restore, setMessage, watch, home: root, onChange });
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -185,7 +186,7 @@ describe("the projects of this computer", () => {
     it("are none for nobody", async () => {
         await link("Projects/Song.flp");
         account = null;
-        expect(await projects.read()).toEqual({ cards: [], elsewhere: [], folders: [], isChecked: false, problem: null });
+        expect(await projects.read()).toEqual({ cards: [], elsewhere: [], files: [], waiting: [], messages: {}, folders: [], isChecked: false, problem: null });
         expect(await act({ type: "stop", projectId: PROJECT })).toMatch(/signed out/);
     });
 });
@@ -261,11 +262,129 @@ describe("what the user can do", () => {
         expect(await act({ type: "add_folder" })).toMatch(/already/);
         // The usual one isn't there yet.
         const label = process.platform === "win32" ? "Beats" : "~/Beats";
-        expect((await projects.read()).folders).toEqual([{ path: beats, isAdded: true, label }]);
+        expect((await projects.read()).folders).toEqual([{ path: beats, isAdded: true, label, projectCount: 0 }]);
         mkdirSync(join(root, "Projects"));
         await act({ type: "remove_folder", path: beats });
         expect((await projects.read()).folders).toMatchObject([{ path: join(root, "Projects"), isAdded: false }]);
         expect(watch).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe("a project's page", () => {
+    const save = (more: { by?: string; id?: string; message?: string | null } = {}) =>
+        ({
+            save: { account: more.by ?? ME, project_id: PROJECT, branch_id: MAIN, project_file: join(root, "Projects", "Song.flp"), created_at: "2026-12-03T10:00:00.000Z", version: { version_id: more.id ?? randomUUID(), message: more.message ?? null, manifest: { daw: { name: "FL Studio", version: null } } }, unsaved: [], outside: [] },
+            state: "waiting",
+            problem: null,
+            progress: null,
+        }) as unknown as QueuedSave;
+
+    it("lists all its files here, and the versions not sent yet", async () => {
+        write("Projects/Song.flp");
+        write("Projects/Sub/Song_2.flp");
+        const version = server.push(MAIN, { by: ME });
+        const song = await link("Projects/Song.flp", { stopped: true });
+        const second = await link("Projects/Sub/Song_2.flp");
+        const gone = await link("Beats/Gone.als", { project_id: randomUUID(), version_id: null });
+        await link("Projects/Theirs.flp", { account: MAYA });
+        const id = randomUUID();
+        queued = [save({ id, message: "808 slide" }), save({ by: MAYA })];
+        const { files, waiting, folders: shown } = await read();
+        const known = { projectId: PROJECT, branchId: MAIN, versionId: version, isOther: false, dawName: "FL Studio", isThere: true };
+        expect(files).toEqual([
+            { ...known, file: gone, name: "Gone.als", folder: "Beats", projectId: expect.any(String), versionId: null, dawName: "Ableton Live", isThere: false, isStopped: false },
+            { ...known, file: second, name: "Song_2.flp", folder: "Sub", isStopped: false },
+            { ...known, file: song, name: "Song.flp", folder: "Projects", isStopped: true },
+        ]);
+        expect(waiting).toEqual([{ versionId: id, projectId: PROJECT, branchId: MAIN, message: "808 slide", savedAt: "2026-12-03T10:00:00.000Z", dawName: "FL Studio", fileName: "Song.flp" }]);
+        // Two files of one project are one project.
+        expect(shown).toMatchObject([{ projectCount: 1 }]);
+    });
+
+    it("opens a version where it is, or else in a folder of its own", async () => {
+        write("Projects/Song.flp");
+        const old = server.push(MAIN, { by: ME });
+        const last = server.push(MAIN, { by: ME });
+        const file = await link("Projects/Song.flp");
+        expect(await act({ type: "open_version", projectId: PROJECT, versionId: last })).toBeNull();
+        expect(openPath).toHaveBeenLastCalledWith(file);
+        expect(restore).not.toHaveBeenCalled();
+        restore.mockImplementation(async () => ({ projectFile: await link("Projects/Song-1/Song.flp", { version_id: old }), missing: [], uncorrected: [], unread: null }) as unknown as Restored);
+        expect(await act({ type: "open_version", projectId: PROJECT, versionId: old })).toBeNull();
+        expect(restore).toHaveBeenCalledExactlyOnceWith({ projectId: PROJECT, versionId: old, parentFolder: join(root, "Projects"), reuseFrom: [dirname(file)] }, expect.anything());
+        expect(openPath).toHaveBeenLastCalledWith(join(root, "Projects", "Song-1", "Song.flp"));
+        // That copy is lost: another one is made.
+        expect(await act({ type: "open_version", projectId: PROJECT, versionId: old })).toBeNull();
+        expect(restore).toHaveBeenCalledTimes(2);
+    });
+
+    it("doesn't open a version whose samples may be missing: the user is told first", async () => {
+        const version = server.push(MAIN);
+        const file = await link("Projects/Song-1/Song.flp", { version_id: randomUUID() });
+        restore.mockResolvedValueOnce({ projectFile: file, missing: ["a.wav", "b.wav"], uncorrected: ["c.wav", "d.wav"], unread: null } as unknown as Restored);
+        const problem = await act({ type: "open_version", projectId: PROJECT, versionId: version });
+        expect(problem).toMatch(/Song-1, but wasn't opened.*\(a\.wav, b\.wav, c\.wav and 1 more\)/);
+        expect(openPath).not.toHaveBeenCalled();
+    });
+
+    it("rather opens a file still versioned than one that isn't", async () => {
+        write("Projects/Stopped.flp");
+        write("Projects/Song.flp");
+        const version = server.push(MAIN);
+        const file = await link("Projects/Song.flp", { version_id: version });
+        await link("Projects/Stopped.flp", { version_id: version, stopped: true });
+        await act({ type: "open_version", projectId: PROJECT, versionId: version });
+        expect(openPath).toHaveBeenCalledExactlyOnceWith(file);
+    });
+
+    it("doesn't take what is left of a discarded version for the one before", async () => {
+        write("Projects/Song.flp");
+        const version = server.push(MAIN);
+        const left = await link("Projects/Song.flp", { version_id: version, sha256: null });
+        expect((await read()).files).toMatchObject([{ versionId: version, isOther: true }]);
+        restore.mockImplementationOnce(async () => ({ projectFile: await link("Projects/Song-1/Song.flp", { version_id: version }), missing: [], uncorrected: [], unread: null }) as unknown as Restored);
+        await act({ type: "open_version", projectId: PROJECT, versionId: version });
+        expect(openPath).toHaveBeenCalledOnce();
+        expect(openPath).not.toHaveBeenCalledWith(left);
+    });
+
+    it("opens nothing when bringing the version is cancelled, and tells of samples it couldn't check once it is open", async () => {
+        const version = server.push(MAIN);
+        restore.mockImplementationOnce((_request, { signal } = {}) => new Promise((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))));
+        const opening = act({ type: "open_version", projectId: PROJECT, versionId: version });
+        await vi.waitFor(() => expect(restore).toHaveBeenCalledOnce());
+        expect(await act({ type: "open_version", projectId: PROJECT, versionId: version })).toMatch(/being restored already/);
+        await act({ type: "cancel_restore", projectId: PROJECT });
+        expect(await opening).toBeNull();
+        expect(openPath).not.toHaveBeenCalled();
+        const file = await link("Projects/Song-1/Song.flp", { version_id: version });
+        restore.mockResolvedValueOnce({ projectFile: file, missing: [], uncorrected: [], unread: "The file is damaged." } as unknown as Restored);
+        expect(await act({ type: "open_version", projectId: PROJECT, versionId: version })).toMatch(/samples couldn't be checked/);
+        expect(openPath).toHaveBeenCalledExactlyOnceWith(file);
+    });
+
+    it("tells the messages changed since the app started, to whom changed them", async () => {
+        projects.described("v1", "808 slide");
+        projects.described("v2", null);
+        expect(onChange).toHaveBeenCalled();
+        expect((await read()).messages).toEqual({ v1: "808 slide", v2: null });
+        account = MAYA;
+        expect((await read()).messages).toEqual({});
+        account = null;
+        projects.described("v3", "nobody's");
+        account = ME;
+        expect((await read()).messages).toEqual({ v1: "808 slide", v2: null });
+    });
+
+    it("changes a version's message, except another user's not sent yet", async () => {
+        const [mine, theirs, sent] = [randomUUID(), randomUUID(), randomUUID()];
+        queued = [save({ id: mine }), save({ id: theirs, by: MAYA })];
+        expect(await act({ type: "set_message", versionId: mine, message: "808 slide" })).toBeNull();
+        expect(await act({ type: "set_message", versionId: sent, message: null })).toBeNull();
+        expect(await act({ type: "set_message", versionId: theirs, message: "hi" })).toMatch(/another account/);
+        expect(setMessage.mock.calls).toEqual([[mine, "808 slide"], [sent, null]]);
+        setMessage.mockRejectedValueOnce(new ApiError("refused", "You can't change this version."));
+        expect(await act({ type: "set_message", versionId: sent, message: "hi" })).toBe("You can't change this version.");
     });
 });
 

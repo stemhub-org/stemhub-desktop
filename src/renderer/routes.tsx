@@ -23,6 +23,7 @@ import { TermsGate } from "@/components/TermsGate";
 import { ToastProvider } from "@/components/ToastProvider";
 import { WindowFrame } from "./frame/WindowFrame";
 import { LocalHome } from "./local/LocalHome";
+import { LocalProject } from "./local/project/LocalProject";
 import { HOMES } from "./modes";
 import { WebOnlyPage } from "./WebOnlyPage";
 
@@ -72,7 +73,7 @@ export const routes: RouteObject[] = [
         children: [
             // the website's home is the landing page; the app opens on this computer's projects
             { path: "/", element: <Navigate to={HOMES.local} replace /> },
-            { path: HOMES.local, element: <Local />, children: [{ index: true, element: <LocalHome /> }] },
+            { path: HOMES.local, element: <Local />, children: [{ index: true, element: <LocalHome /> }, { path: "projects/:projectId", element: <LocalProject /> }] },
             { path: "/login", element: <LoginPage /> },
             { path: "/register", element: <RegisterPage /> },
             {

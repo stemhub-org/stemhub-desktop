@@ -1,9 +1,10 @@
 import { Folder, Plus, X } from "lucide-react";
-import type { ProjectAction, WatchedFolder } from "../../shared/projects";
-import { ActionButton } from "./ProjectCard";
+import type { WatchedFolder } from "../../shared/projects";
+import { ActionButton } from "./StateBody";
+import type { Act } from "./useAct";
 
 /** The folders where every project saved gets versions. */
-export function FolderBar({ folders, act }: { folders: readonly WatchedFolder[]; act: (action: ProjectAction) => Promise<void> }) {
+export function FolderBar({ folders, act }: { folders: readonly WatchedFolder[]; act: Act }) {
     return (
         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             {folders.length > 0 && <span className="caps-label text-foreground-muted">Folders</span>}

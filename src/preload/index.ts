@@ -18,6 +18,7 @@ const bridge: StemhubBridge = {
             ipcRenderer.on(FRAME_CHANNELS.autoSaveChanged, forward);
             return () => ipcRenderer.off(FRAME_CHANNELS.autoSaveChanged, forward);
         },
+        pause: (isPaused) => ipcRenderer.send(FRAME_CHANNELS.pause, isPaused),
         showTheme: (isDark) => ipcRenderer.send(FRAME_CHANNELS.theme, isDark),
     },
     projects: {

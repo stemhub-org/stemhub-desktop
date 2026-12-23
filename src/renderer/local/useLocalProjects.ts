@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LocalProjects } from "../../shared/projects";
-
-/** What the others did comes by itself while the home stays open. */
-const REFRESH_MS = 60_000;
+import { useWhileShown } from "../useWhileShown";
 
 /** The projects on this computer, as the app core tells them. null while it isn't ready. */
 export function useLocalProjects(): LocalProjects | null {
@@ -32,17 +30,7 @@ export function useLocalProjects(): LocalProjects | null {
         };
     }, []);
 
-    useEffect(() => {
-        const { refresh } = window.stemhub.projects;
-        refresh();
-        window.addEventListener("focus", refresh);
-        const timer = setInterval(() => {
-            if (!document.hidden) refresh();
-        }, REFRESH_MS);
-        return () => {
-            window.removeEventListener("focus", refresh);
-            clearInterval(timer);
-        };
-    }, []);
+    useEffect(() => window.stemhub.projects.refresh(), []);
+    useWhileShown(() => window.stemhub.projects.refresh());
     return projects;
 }

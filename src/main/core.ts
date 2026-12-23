@@ -41,6 +41,8 @@ export interface CoreOptions {
     onSent?: QueueOptions["onSent"];
     /** A save in the DAW became a version, sent or not yet. */
     onAutoSaved?: AutoSaveOptions["onSaved"];
+    /** A version was given another message, by any window. */
+    onDescribed?: (versionId: string, message: string | null) => void;
 }
 
 export interface Core {
@@ -48,7 +50,7 @@ export interface Core {
     queue: SaveQueue;
     autoSave: AutoSave;
     workingCopies: WorkingCopies;
-    /** The projects on this computer, for the Local home. */
+    /** The projects on this computer, for the Local pages. */
     projects: LocalProjects;
     /** Tries everything that waits again, as when the computer wakes up. */
     wake(): void;
@@ -105,7 +107,9 @@ export async function openCore(options: CoreOptions): Promise<Core> {
     const restore: Core["restore"] = async (request, { signal, onProgress } = {}) => {
         // Never goes on with the next user's session.
         const { account, api: own } = await users.signedIn();
-        const { branch_id } = await own.getVersion(request.versionId);
+        const [{ branch_id }, branches] = await Promise.all([own.getVersion(request.versionId), own.listBranches(request.projectId)]);
+        // Or the saves that follow would go to another project's branch.
+        if (!branches.some(({ id }) => id === branch_id)) throw new ApiError("refused", "This version isn't in this project.");
         const restored = await restoreVersion(request, { api: own, documents, signal, onProgress });
         const others = workingCopies.list().filter((copy) => copy.account === account && copy.project_id === request.projectId);
         const isStopped = others.length > 0 && others.every(({ stopped }) => stopped);
@@ -123,6 +127,15 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         void watcher.check();
         return restored;
     };
+    const setMessage: Core["setMessage"] = async (versionId, message) => {
+        const text = message?.trim() || null;
+        if (!(await queue.describe(versionId, text))) {
+            const { api: own } = await users.signedIn();
+            await own.updateMessage(versionId, text);
+        }
+        shown.described(versionId, text);
+        options.onDescribed?.(versionId, text);
+    };
     const shown = new LocalProjects({
         workingCopies,
         queue,
@@ -131,6 +144,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         folders,
         ...users,
         restore,
+        setMessage,
         watch: () => void watcher.check(),
         home: options.home,
         onChange: () => onChange?.(),
@@ -158,12 +172,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         restore,
         activity: () => teamActivity(users.signedIn),
         nameOf: (save) => names.nameOf(save, queue.list().map((queued) => queued.save)),
-        async setMessage(versionId, message) {
-            const text = message?.trim() || null;
-            if (await queue.describe(versionId, text)) return;
-            const { api: own } = await users.signedIn();
-            await own.updateMessage(versionId, text);
-        },
+        setMessage,
         async close() {
             plugin.stop();
             shown.cancelRestores();

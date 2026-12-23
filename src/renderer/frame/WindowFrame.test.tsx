@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, Navigate, Outlet, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/ToastProvider";
 import { apiFetch } from "@/lib/api";
 import type { AutoSaveStatus } from "../../shared/bridge";
 import { WindowFrame } from "./WindowFrame";
@@ -24,6 +25,7 @@ async function open(path: string, status: AutoSaveStatus | null = { pausedUntil:
             change = listener;
             return stop;
         },
+        pause: vi.fn(),
         showTheme: vi.fn(),
     };
     const router = createMemoryRouter([{ element: <WindowFrame><Outlet /></WindowFrame>, children: [
@@ -32,7 +34,9 @@ async function open(path: string, status: AutoSaveStatus | null = { pausedUntil:
     ] }], { initialEntries: [path] });
     const view = render(
         <QueryClientProvider client={new QueryClient()}>
-            <RouterProvider router={router} />
+            <ToastProvider>
+                <RouterProvider router={router} />
+            </ToastProvider>
         </QueryClientProvider>,
     );
     await act(async () => undefined);
@@ -124,6 +128,48 @@ describe("the title bar", () => {
         await open("/login");
         expect(window.stemhub.frame.showTheme).toHaveBeenLastCalledWith(false);
         theme.current = { resolvedTheme: "dark", forcedTheme: undefined };
+    });
+});
+
+describe("the auto-save panel", () => {
+    const card = (name: string, number: number | null, savedAt: string) => ({ id: name, projectId: name, name, file: name, dawName: null, state: { kind: "up_to_date" as const }, version: { number, savedAt }, missingSamples: [] });
+
+    it("tells the last save and the folders, and pauses for an hour", async () => {
+        const ask = vi.fn(async () => null);
+        const folders = [{ path: "/a", label: "~/A", isAdded: false, projectCount: 1 }, { path: "/b", label: "~/B", isAdded: true, projectCount: 0 }];
+        // One restored later holds an older version.
+        const cards = [card("Club Edit", 8, "2025-01-01T10:00:00Z"), card("Night Drive", 16, new Date().toISOString()), card("Old Beat", null, "2024-01-01T10:00:00Z")];
+        window.stemhub.projects = { ...window.stemhub.projects, act: ask, read: async () => ({ cards, elsewhere: [], files: [], waiting: [], messages: {}, folders, isChecked: true, problem: null }) };
+        const { change } = await open("/dashboard");
+        await click("Auto-save on");
+        const panel = within(screen.getByRole("region", { name: "Auto-save" }));
+        expect(panel.getByText("Night Drive · v16")).toBeTruthy();
+        expect(panel.getByText("just now")).toBeTruthy();
+        expect(panel.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["~/A1 project", "~/B0 projects"]);
+        await click("Add folder");
+        expect(ask).toHaveBeenCalledExactlyOnceWith({ type: "add_folder" });
+        const pause = () => panel.getByRole("switch", { name: "Pause for 1 hour" });
+        fireEvent.click(pause());
+        expect(window.stemhub.frame.pause).toHaveBeenLastCalledWith(true);
+        change({ pausedUntil: PAUSE_END });
+        expect(pause().getAttribute("aria-checked")).toBe("true");
+        expect(panel.getByText(/What you save meanwhile/)).toBeTruthy();
+        fireEvent.click(pause());
+        expect(window.stemhub.frame.pause).toHaveBeenLastCalledWith(false);
+        fireEvent.keyDown(document, { key: "Escape" });
+        expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
+        // Tab goes out of it.
+        change({ pausedUntil: null });
+        await click("Auto-save on");
+        fireEvent.focusIn(mode("Local"));
+        expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
+    });
+
+    it("has no last save yet", async () => {
+        await open("/local");
+        await click("Auto-save on");
+        expect(screen.queryByText("Last save")).toBeNull();
+        expect(screen.getByRole("switch")).toBeTruthy();
     });
 });
 

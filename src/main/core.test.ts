@@ -40,8 +40,9 @@ const checks = vi.fn();
 const onMe = vi.fn();
 const onProjects = vi.fn();
 const onAutoSaved = vi.fn();
+const onDescribed = vi.fn();
 const open = () =>
-    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, sharedFolders: [join(root, "Desktop")] });
+    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: [join(root, "Desktop")] });
 
 beforeEach(async () => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-core-")));
@@ -57,6 +58,8 @@ beforeEach(async () => {
         if (token !== "Bearer good") return Response.json({ detail: "no" }, { status: 401 });
         if (path === "/auth/me") return Response.json({ id: ids.user, username: "me", email: "me@example.com" });
         if (path === "/projects/") return onProjects();
+        if (path === `/projects/${ids.project}/branches/`) return Response.json([{ id: ids.branch, project_id: ids.project, name: "main", created_at: "2026-12-22T10:00:00Z", start_version_id: null, created_by: null }]);
+        if (path === `/projects/${OTHER}/branches/`) return Response.json([]);
         if (path === `/versions/${ids.version}`) return Response.json(version);
         if (path.endsWith(`/blobs/${EMPTY_SHA256}`)) return new Response("");
         return Response.json({ detail: "Not found" }, { status: 404 });
@@ -66,11 +69,17 @@ beforeEach(async () => {
 afterEach(async () => {
     await core.close();
     vi.unstubAllGlobals();
-    for (const mock of [requests, checks, onMe, onProjects, onAutoSaved]) mock.mockReset();
+    for (const mock of [requests, checks, onMe, onProjects, onAutoSaved, onDescribed]) mock.mockReset();
     rmSync(root, { recursive: true, force: true });
 });
 
 describe("the app core", () => {
+    it("restores a version only into its own project", async () => {
+        session.save("good", { remember: false });
+        await expect(core.restore({ projectId: OTHER, versionId: ids.version, parentFolder: join(root, "Restored") })).rejects.toThrow("This version isn't in this project.");
+        expect(core.workingCopies.list()).toEqual([]);
+    });
+
     it("records what a restored project holds, for the saves that follow", async () => {
         session.save("good", { remember: false });
         const request = { projectId: ids.project, versionId: ids.version, parentFolder: join(root, "Restored") };
@@ -170,6 +179,7 @@ describe("the app core", () => {
         session.save("good", { remember: false });
         await core.setMessage(ids.version, "hi");
         expect(requests).toHaveBeenCalledWith(`/versions/${ids.version}`);
+        expect(onDescribed.mock.calls).toEqual([[save.version.version_id, "808 slide"], [ids.version, "hi"]]);
     });
 
     it("makes a version of each save in the DAWs' folders, and in those of the projects it knows", async () => {

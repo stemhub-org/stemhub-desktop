@@ -4,6 +4,9 @@ export type Mode = "local" | "web";
 
 export const HOMES: Record<Mode, string> = { local: "/local", web: "/dashboard" };
 
+/** A project's own page, on this computer. */
+export const projectPath = (projectId: string) => `${HOMES.local}/projects/${projectId}`;
+
 const FOLDERS: Record<Mode, readonly string[]> = { local: ["/local"], web: ["/dashboard", "/projects", "/admin"] };
 const SIGN_IN_PATHS = ["/login", "/register"];
 

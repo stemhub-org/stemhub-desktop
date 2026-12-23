@@ -5,7 +5,7 @@ import { ToastProvider } from "@/components/ToastProvider";
 import type { LocalProjects, ProjectAction, ProjectCard, ProjectState } from "../../shared/projects";
 import { LocalHome } from "./LocalHome";
 
-const EMPTY: LocalProjects = { cards: [], elsewhere: [], folders: [], isChecked: true, problem: null };
+const EMPTY: LocalProjects = { cards: [], elsewhere: [], files: [], waiting: [], messages: {}, folders: [], isChecked: true, problem: null };
 const card = (state: ProjectState, more: Partial<ProjectCard> = {}): ProjectCard => ({ id: "p1", projectId: "p1", name: "Night Drive", file: "/Music/Song.flp", dawName: "FL Studio", state, version: null, missingSamples: [], ...more });
 const candidates = [{ projectId: "p7", projectName: "Late Night", isShared: false }, { projectId: "p8", projectName: "Late Night", isShared: true }];
 
@@ -97,7 +97,7 @@ describe("the Local home", () => {
         expect(screen.getByText("Last saved")).toBeTruthy();
         expect(screen.getByText("Up to date")).toBeTruthy();
         fireEvent.click(screen.getByRole("link", { name: "Night Drive" }));
-        expect(screen.getByTestId("where").textContent).toBe("/projects?id=p1");
+        expect(screen.getByTestId("where").textContent).toBe("/local/projects/p1");
     });
 
     it("tells when StemHub can't be reached", async () => {
@@ -107,7 +107,7 @@ describe("the Local home", () => {
     });
 
     it("chooses the folders to follow", async () => {
-        await open({ folders: [{ path: "/Docs/Projects", label: "~/Docs/Projects", isAdded: false }, { path: "/Beats", label: "/Beats", isAdded: true }] });
+        await open({ folders: [{ path: "/Docs/Projects", label: "~/Docs/Projects", isAdded: false, projectCount: 0 }, { path: "/Beats", label: "/Beats", isAdded: true, projectCount: 0 }] });
         expect(within(screen.getByRole("list", { name: "Folders" })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["~/Docs/Projects", "/Beats"]);
         await click("Stop following /Beats");
         expect(doIt).toHaveBeenLastCalledWith({ type: "remove_folder", path: "/Beats" });

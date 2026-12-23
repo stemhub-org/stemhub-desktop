@@ -10,9 +10,10 @@ function setUp(autoSave: AutoSaveStatus | null = { pausedUntil: null }) {
     const listen = (channel: string, listener: (event: FrameEvent, ...args: unknown[]) => unknown) => listeners.set(channel, listener);
     const send = vi.fn();
     const paint = vi.fn();
-    const frame = serveWindowFrame({ ipc: { handle: listen, on: listen }, appOrigin: APP, send, paint, autoSave: () => autoSave });
+    const pause = vi.fn();
+    const frame = serveWindowFrame({ ipc: { handle: listen, on: listen }, appOrigin: APP, send, paint, autoSave: () => autoSave, pause });
     const emit = (channel: string, url: string | null, ...args: unknown[]) => listeners.get(channel)!({ senderFrame: url === null ? null : { url } }, ...args);
-    return { emit, frame, send, paint };
+    return { emit, frame, send, paint, pause };
 }
 
 describe("frameOptions", () => {
@@ -46,6 +47,15 @@ describe("serveWindowFrame", () => {
         expect(paint).toHaveBeenLastCalledWith({ color: "#FFFFFF", symbolColor: "#0A0A0A" });
         emit(FRAME_CHANNELS.theme, `${APP}/local`, true);
         expect(paint).toHaveBeenLastCalledWith({ color: "#0A0A0A", symbolColor: "#FFFFFF" });
+    });
+
+    it("pauses auto-save, and starts it again", () => {
+        const { emit, pause } = setUp();
+        for (const isPaused of [true, false]) emit(FRAME_CHANNELS.pause, `${APP}/local`, isPaused);
+        expect(pause.mock.calls).toEqual([[true], [false]]);
+        emit(FRAME_CHANNELS.pause, `${APP}/local`, "no");
+        emit(FRAME_CHANNELS.pause, "https://evil.example/", true);
+        expect(pause).toHaveBeenCalledTimes(2);
     });
 
     it("ignores any other page, and what isn't a theme", () => {

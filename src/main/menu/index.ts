@@ -5,7 +5,7 @@
  * - `openAtLogin`: whether the app opens with the computer
  */
 export { keepLastSave, type LastSaveKeeper } from "./lastSave";
-export { serveMenu, type Menu } from "./menu";
+export { PAUSE_MS, serveMenu, type Menu } from "./menu";
 export { MENU_WIDTH, menuBounds } from "./menuBounds";
 export { openAtLogin } from "./openAtLogin";
 export { createIcon } from "./icon";

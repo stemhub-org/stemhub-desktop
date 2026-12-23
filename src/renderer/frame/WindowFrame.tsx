@@ -2,12 +2,10 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import { useLocation } from "react-router";
-import { StatusLed } from "@/components/ui/StatusLed";
 import { isSignInPath, modeOf } from "../modes";
-import { timeOf } from "../timeOf";
 import { AccountButton } from "./AccountButton";
+import { AutoSave } from "./AutoSavePanel";
 import { ModeSwitch } from "./ModeSwitch";
-import { useAutoSave } from "./useAutoSave";
 import "./frame.css";
 
 export function WindowFrame({ children }: { children: ReactNode }) {
@@ -27,7 +25,7 @@ export function WindowFrame({ children }: { children: ReactNode }) {
                         <span />
                         <ModeSwitch />
                         <div className="flex items-center justify-end gap-3">
-                            <AutoSaveLight />
+                            <AutoSave />
                             {/* the website's own bar has the account */}
                             {modeOf(pathname) === "local" && <AccountButton />}
                         </div>
@@ -40,19 +38,6 @@ export function WindowFrame({ children }: { children: ReactNode }) {
                 </div>
             </div>
         </div>
-    );
-}
-
-function AutoSaveLight() {
-    const status = useAutoSave();
-    if (!status) return null;
-    const { pausedUntil } = status;
-    return (
-        <StatusLed
-            status={pausedUntil === null ? "active" : "idle"}
-            label={pausedUntil === null ? "Auto-save on" : `Paused until ${timeOf(pausedUntil)}`}
-            className="px-2 text-foreground!"
-        />
     );
 }
 

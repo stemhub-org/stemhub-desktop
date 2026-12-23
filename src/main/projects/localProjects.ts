@@ -1,7 +1,7 @@
-// The projects on this computer as the Local home shows them, and what can be done with them.
+// The projects on this computer as the Local pages show them, and what can be done with them.
 import { stat } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
-import type { LocalProjects as Shown, ProjectAction, WatchedFolder } from "../../shared/projects";
+import type { LocalProjects as Shown, ProjectAction, ProjectFile, WaitingVersion, WatchedFolder } from "../../shared/projects";
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import { isCheckedAtStart, type AutoSave, type PendingFile } from "../autosave";
@@ -11,10 +11,10 @@ import { Drives } from "../files/drives";
 import { isInside } from "../files/folderFiles";
 import { pathKey } from "../files/manifest";
 import { RestoreError, type Restored, type RestoreOptions, type RestoreRequest } from "../restores";
-import { SaveError, type SaveQueue, type Sent } from "../saves";
+import { SaveError, type QueuedSave, type SaveQueue, type Sent } from "../saves";
 import type { VersionNames } from "../versionNames";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
-import { presenceOf } from "./presence";
+import { presenceOf, type Presence } from "./presence";
 import { projectCards, type Card } from "./projectCards";
 import { ServerView } from "./serverView";
 import { FolderRefused, folderLabel, type WatchedFolders } from "./watchedFolders";
@@ -35,6 +35,7 @@ export interface LocalProjectsOptions {
     signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "listActivity"> }>;
     knownAccount: () => string | null;
     restore: (request: RestoreRequest, options: Pick<RestoreOptions, "signal" | "onProgress">) => Promise<Restored>;
+    setMessage: (versionId: string, message: string | null) => Promise<void>;
     /** Looks at the folders to follow again. */
     watch: () => void;
     /** The user's own folder. */
@@ -59,6 +60,9 @@ export class LocalProjects {
     private readonly uncorrected = new Map<string, readonly string[]>();
     private isCounting = false;
 
+    /** Those changed since the app started. */
+    private readonly messages = new Map<string, { account: string; message: string | null }>();
+
     constructor(private readonly options: LocalProjectsOptions) {
         const { signedIn, workingCopies, onChange } = options;
         this.server = new ServerView({ signedIn, copies: () => workingCopies.list(), onChange });
@@ -66,19 +70,20 @@ export class LocalProjects {
 
     /** As far as is known now. `refresh` asks StemHub. */
     async read(): Promise<Shown> {
-        const folders = await this.foldersShown();
         const account = this.options.knownAccount();
-        if (account === null) return { cards: [], elsewhere: [], folders, isChecked: this.server.problem !== null, problem: this.server.problem };
+        const folders = await this.foldersShown(account === null ? [] : this.copiesOf(account));
+        if (account === null) return { cards: [], elsewhere: [], files: [], waiting: [], messages: {}, folders, isChecked: this.server.problem !== null, problem: this.server.problem };
         const copies = this.copiesOf(account);
         const server = this.server.get(account);
         const queued = this.options.queue.list().filter(({ save }) => save.account === account);
+        const presence = await presenceOf(copies.map(({ file }) => file), this.drives);
         const cards = projectCards({
             account,
             now: Date.now(),
             copies,
             queued,
             pending: this.pendingOf(account),
-            presence: await presenceOf(copies.map(({ file }) => file), this.drives),
+            presence,
             server,
             restoring: this.restores,
             uncorrected: this.uncorrected,
@@ -91,6 +96,9 @@ export class LocalProjects {
                 .filter(({ id }) => !here.has(id))
                 .map(({ id, name }) => ({ projectId: id, name, restoring: this.progressOf(id) }))
                 .toSorted((a, b) => a.name.localeCompare(b.name)),
+            files: copies.map((copy) => this.fileShown(copy, presence)),
+            waiting: queued.map(waitingShown),
+            messages: Object.fromEntries([...this.messages].flatMap(([versionId, changed]) => (changed.account === account ? [[versionId, changed.message]] : []))),
             folders,
             isChecked: server !== null || this.server.problem !== null,
             problem: this.server.problem,
@@ -104,6 +112,14 @@ export class LocalProjects {
 
     sent({ version }: Sent): void {
         this.server.sent(version);
+    }
+
+    /** A version was given another message, by any window. */
+    described(versionId: string, message: string | null): void {
+        const account = this.options.knownAccount();
+        if (account === null) return;
+        this.messages.set(versionId, { account, message });
+        this.options.onChange();
     }
 
     /** Gives why it couldn't be done, or null. */
@@ -130,12 +146,17 @@ export class LocalProjects {
         switch (action.type) {
             case "open":
                 return this.open(action.file, openPath);
+            case "open_version":
+                return this.openVersion(action.projectId, action.versionId, openPath);
+            case "set_message":
+                if (this.isTheirs(action.versionId)) throw new Refused("This version was saved with another account.");
+                return this.options.setMessage(action.versionId, action.message);
             case "stop":
                 return this.follow(action.projectId, false);
             case "resume":
                 return this.follow(action.projectId, true);
             case "restore":
-                return this.restore(action.projectId);
+                return tellUnread(await this.restore(action.projectId));
             case "cancel_restore":
                 return this.restores.get(action.projectId)?.cancel.abort();
             case "approve":
@@ -169,6 +190,26 @@ export class LocalProjects {
         });
     }
 
+    /** The version itself, never the user's file changed into it: its own folder, unless a file here holds it. */
+    private async openVersion(projectId: string, versionId: string, openPath: (file: string) => Promise<string>): Promise<void> {
+        const holding = this.copiesOf(this.account()).filter((copy) => copy.project_id === projectId && copy.version_id === versionId && !isOther(copy));
+        const presence = await presenceOf(holding.map(({ file }) => file), this.drives);
+        const there = holding.filter(({ file }) => presence.get(file)?.isThere);
+        // One the user stopped versioning may have changed since.
+        const here = there.find(({ stopped }) => !stopped) ?? there[0];
+        if (here) return this.open(here.file, openPath);
+        if (this.restores.has(projectId)) throw new Refused("This project is being restored already. Wait for it to end, or cancel it.");
+        const restored = await this.restore(projectId, versionId);
+        if (restored === null) return;
+        const missing = [...restored.missing, ...restored.uncorrected];
+        // Saved without them, the project could lose where they are: the user is told first.
+        if (missing.length > 0) {
+            throw new Refused(`The version is in the folder ${basename(dirname(restored.projectFile))}, but wasn't opened: samples may be missing (${namesOf(missing)}). You can open it from the project's files.`);
+        }
+        await this.open(restored.projectFile, openPath);
+        tellUnread(restored);
+    }
+
     /** Stops or starts making versions of a project's files. What StemHub has of it stays there. */
     private async follow(projectId: string, isFollowed: boolean): Promise<void> {
         const { workingCopies, autoSave } = this.options;
@@ -199,9 +240,9 @@ export class LocalProjects {
         if (isCheckedAtStart(other ?? copy)) autoSave.saved(chosen, Date.now());
     }
 
-    /** Brings a project's last version to this computer, in a new folder. */
-    private async restore(projectId: string): Promise<void> {
-        if (this.restores.has(projectId)) return;
+    /** Brings a version to this computer, or else the project's last one, in a new folder. null: cancelled, or one is on its way already. */
+    private async restore(projectId: string, wanted?: string): Promise<Restored | null> {
+        if (this.restores.has(projectId)) return null;
         const restoring: Restoring = { cancel: new AbortController(), done: 0, total: 0 };
         this.restores.set(projectId, restoring);
         this.options.onChange();
@@ -209,7 +250,7 @@ export class LocalProjects {
         try {
             const { account, api } = await this.options.signedIn();
             const copies = this.copiesOf(account).filter(({ project_id }) => project_id === projectId);
-            const versionId = await lastVersion(projectId, copies[0]?.branch_id, api);
+            const versionId = wanted ?? (await lastVersion(projectId, copies[0]?.branch_id, api));
             signal.throwIfAborted();
             const request = { projectId, versionId, parentFolder: this.folderFor(copies), reuseFrom: copies.map(({ file }) => dirname(file)) };
             const onProgress = (done: number, total: number) => {
@@ -219,9 +260,10 @@ export class LocalProjects {
             const restored = await this.options.restore(request, { signal, onProgress });
             this.uncorrected.set(restored.projectFile, [...restored.missing, ...restored.uncorrected]);
             await this.refresh();
-            if (restored.unread !== null) throw new Refused(`The project is restored, but its samples couldn't be checked: ${restored.unread}`);
+            return restored;
         } catch (error) {
             if (!signal.aborted) throw error;
+            return null;
         } finally {
             this.restores.delete(projectId);
         }
@@ -260,12 +302,29 @@ export class LocalProjects {
     }
 
     /** The usual folders only show once they are there. */
-    private async foldersShown(): Promise<readonly WatchedFolder[]> {
+    private async foldersShown(copies: readonly WorkingCopy[]): Promise<readonly WatchedFolder[]> {
+        const projectsIn = (folder: string) => new Set(copies.flatMap(({ file, project_id }) => (isInside(file, folder) ? [project_id] : []))).size;
         const folders = this.options.folders.list().map(async ({ path, isAdded }) => {
             const isShown = isAdded || (await this.drives.ask(path, () => stat(path).then((stats) => stats.isDirectory(), () => false)));
-            return isShown ? [{ path, isAdded, label: this.labelOf(path) }] : [];
+            return isShown ? [{ path, isAdded, label: this.labelOf(path), projectCount: projectsIn(path) }] : [];
         });
         return (await Promise.all(folders)).flat();
+    }
+
+    private fileShown(copy: WorkingCopy, presence: ReadonlyMap<string, Presence>): ProjectFile {
+        const { file, project_id, branch_id, version_id, stopped } = copy;
+        return {
+            file,
+            name: basename(file),
+            folder: basename(dirname(file)),
+            projectId: project_id,
+            branchId: branch_id,
+            versionId: version_id,
+            isOther: isOther(copy),
+            dawName: dawFor(file)?.name ?? null,
+            isThere: presence.get(file)?.isThere === true,
+            isStopped: stopped === true,
+        };
     }
 
     private readonly labelOf = (folder: string): string => folderLabel(folder, this.options.home);
@@ -299,9 +358,43 @@ export class LocalProjects {
     }
 
     private isMine(versionId: string): boolean {
-        const account = this.account();
-        return this.options.queue.list().some(({ save }) => save.version.version_id === versionId && save.account === account);
+        return this.queuedAs(versionId)?.save.account === this.account();
     }
+
+    /** Not sent yet, and another user's. */
+    private isTheirs(versionId: string): boolean {
+        const queued = this.queuedAs(versionId);
+        return queued !== undefined && queued.save.account !== this.account();
+    }
+
+    private queuedAs(versionId: string): QueuedSave | undefined {
+        return this.options.queue.list().find(({ save }) => save.version.version_id === versionId);
+    }
+}
+
+/** Its contents aren't those of its version: that is what is left of a version the user discarded. */
+const isOther = ({ version_id, sha256 }: WorkingCopy) => version_id !== null && sha256 === null;
+
+const NAMES_SHOWN = 3;
+
+const waitingShown = ({ save }: QueuedSave): WaitingVersion => ({
+    versionId: save.version.version_id,
+    projectId: save.project_id,
+    branchId: save.branch_id,
+    message: save.version.message,
+    savedAt: save.created_at,
+    dawName: save.version.manifest.daw.name,
+    fileName: basename(save.project_file),
+});
+
+/** The first few, to show in a sentence. */
+function namesOf(names: readonly string[]): string {
+    const shown = names.slice(0, NAMES_SHOWN).join(", ");
+    return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown;
+}
+
+function tellUnread(restored: Restored | null): void {
+    if (restored?.unread) throw new Refused(`The project is restored, but its samples couldn't be checked: ${restored.unread}`);
 }
 
 async function lastVersion(projectId: string, branchId: string | undefined, api: Pick<ApiClient, "listBranches" | "listVersions">): Promise<string> {

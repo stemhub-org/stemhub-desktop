@@ -54,10 +54,41 @@ export interface ProjectCard {
     missingSamples: readonly string[];
 }
 
+/** A project file of this computer: a project can have several. */
+export interface ProjectFile {
+    file: string;
+    name: string;
+    /** The name of the one it is in. */
+    folder: string;
+    projectId: string;
+    branchId: string;
+    /** The version it holds. null: none yet. */
+    versionId: string | null;
+    /** What it holds isn't that version: the user discarded what they saved since. */
+    isOther: boolean;
+    dawName: string | null;
+    isThere: boolean;
+    /** The user wants no more versions of it. */
+    isStopped: boolean;
+}
+
+/** A version that is only on this computer yet. */
+export interface WaitingVersion {
+    versionId: string;
+    projectId: string;
+    branchId: string;
+    message: string | null;
+    savedAt: string;
+    dawName: string;
+    fileName: string;
+}
+
 export interface WatchedFolder {
     path: string;
     /** Shortened, to show. */
     label: string;
+    /** How many of the user's projects are in it. */
+    projectCount: number;
     /** By the user, who can remove it. */
     isAdded: boolean;
 }
@@ -67,6 +98,12 @@ export interface LocalProjects {
     cards: readonly ProjectCard[];
     /** The user's other projects, not on this computer. */
     elsewhere: readonly { projectId: string; name: string; restoring: { done: number; total: number } | null }[];
+    /** The last one saved or restored first. */
+    files: readonly ProjectFile[];
+    /** The oldest first. */
+    waiting: readonly WaitingVersion[];
+    /** The messages changed on this computer since the app started, by version: what StemHub told before may be older. */
+    messages: Readonly<Record<string, string | null>>;
     folders: readonly WatchedFolder[];
     /** false until StemHub answered once, or couldn't be reached. */
     isChecked: boolean;
@@ -77,6 +114,10 @@ export interface LocalProjects {
 export type ProjectAction =
     /** In its DAW. */
     | { type: "open"; file: string }
+    /** Where it is on this computer, or else in a new folder of its own. */
+    | { type: "open_version"; projectId: string; versionId: string }
+    /** null: no message. */
+    | { type: "set_message"; versionId: string; message: string | null }
     | { type: "stop" | "resume" | "restore" | "cancel_restore"; projectId: string }
     | { type: "approve" | "retry" | "discard"; versionId: string }
     /** null: a new project. */

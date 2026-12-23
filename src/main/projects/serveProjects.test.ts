@@ -37,13 +37,13 @@ it("answers the app's own pages only", async () => {
 });
 
 it("does what is asked, once the core is open", async () => {
-    const actions = [{ type: "open", file: "/a.flp" }, { type: "restore", projectId: ID }, { type: "discard", versionId: ID }, { type: "answer", file: "/a.flp", projectId: null }, { type: "remove_folder", path: "/Music" }];
+    const actions = [{ type: "open", file: "/a.flp" }, { type: "restore", projectId: ID }, { type: "discard", versionId: ID }, { type: "answer", file: "/a.flp", projectId: null }, { type: "remove_folder", path: "/Music" }, { type: "open_version", projectId: ID, versionId: ID }, { type: "set_message", versionId: ID, message: null }, { type: "set_message", versionId: ID, message: "x".repeat(500) }];
     for (const action of actions) {
         expect(await ask(PROJECTS_CHANNELS.act, action)).toBeNull();
         expect(core.act).toHaveBeenLastCalledWith(action, dialogs, openPath);
     }
     const calls = core.act.mock.calls.length;
-    for (const wrong of [null, { type: "delete" }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "answer", file: "/a.flp" }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
+    for (const wrong of [null, { type: "delete" }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "answer", file: "/a.flp" }, { type: "open_version", projectId: ID }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
     isOpen = false;
     expect(ask(PROJECTS_CHANNELS.act, actions[0])).toMatch(/can't/);
     expect(ask(PROJECTS_CHANNELS.read)).toBeNull();

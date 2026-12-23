@@ -7,7 +7,7 @@ beforeEach(() => {
     let token: string | null = null;
     window.stemhub = {
         onOpenPage: vi.fn(),
-        frame: { autoSave: vi.fn(async () => null), onAutoSave: vi.fn(() => vi.fn()), showTheme: vi.fn() },
+        frame: { autoSave: vi.fn(async () => null), onAutoSave: vi.fn(() => vi.fn()), pause: vi.fn(), showTheme: vi.fn() },
         projects: { read: vi.fn(async () => null), refresh: vi.fn(), onChange: vi.fn(() => vi.fn()), act: vi.fn(async () => null) },
         session: {
             token: () => token,

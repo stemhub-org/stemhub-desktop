@@ -10,7 +10,7 @@ import { MENU_CHANNELS, type MenuState, type MenuTarget } from "../../shared/men
 import type { LastSaveKeeper } from "./lastSave";
 import type { OpenAtLogin } from "./openAtLogin";
 
-const PAUSE_MS = 60 * 60_000;
+export const PAUSE_MS = 60 * 60_000;
 /** A click on the icon closes the menu first, as a click elsewhere: it isn't meant to open it again. */
 const REOPEN_MS = 250;
 const MAX_HEIGHT = 1_000;

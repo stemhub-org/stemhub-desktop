@@ -1,6 +1,7 @@
-// The Local home's side in the app core: only the app's own pages can ask.
+// The Local pages' side in the app core: only the app's own pages can ask.
 import { z } from "zod";
 import { PROJECTS_CHANNELS, type ProjectAction } from "../../shared/projects";
+import { MAX_MESSAGE_LENGTH } from "../../shared/saveBox";
 import { isAppUrl } from "../routes";
 import type { Dialogs, LocalProjects } from "./localProjects";
 
@@ -12,6 +13,8 @@ const versionId = z.guid();
 const projectId = z.guid();
 const actionSchema: z.ZodType<ProjectAction> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("open"), file }),
+    z.object({ type: z.literal("open_version"), projectId, versionId }),
+    z.object({ type: z.literal("set_message"), versionId, message: z.string().max(MAX_MESSAGE_LENGTH).nullable() }),
     z.object({ type: z.enum(["stop", "resume", "restore", "cancel_restore"]), projectId }),
     z.object({ type: z.enum(["approve", "retry", "discard"]), versionId }),
     z.object({ type: z.literal("answer"), file, projectId: projectId.nullable() }),

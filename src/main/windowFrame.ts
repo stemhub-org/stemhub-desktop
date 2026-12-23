@@ -40,6 +40,8 @@ interface Options {
     paint(colors: { color: string; symbolColor: string }): void;
     /** null while it isn't known. */
     autoSave(): AutoSaveStatus | null;
+    /** For an hour, or ends the pause. */
+    pause(isPaused: boolean): void;
 }
 
 export interface WindowFrame {
@@ -47,12 +49,15 @@ export interface WindowFrame {
     refresh(): void;
 }
 
-export function serveWindowFrame({ ipc, appOrigin, send, paint, autoSave }: Options): WindowFrame {
+export function serveWindowFrame({ ipc, appOrigin, send, paint, autoSave, pause }: Options): WindowFrame {
     const fromApp = ({ senderFrame }: FrameEvent) => senderFrame !== null && isAppUrl(senderFrame.url, appOrigin);
 
     ipc.handle(FRAME_CHANNELS.readAutoSave, (event) => (fromApp(event) ? autoSave() : null));
     ipc.on(FRAME_CHANNELS.theme, (event, isDark) => {
         if (fromApp(event) && typeof isDark === "boolean") paint(isDark ? DARK : LIGHT);
+    });
+    ipc.on(FRAME_CHANNELS.pause, (event, isPaused) => {
+        if (fromApp(event) && typeof isPaused === "boolean") pause(isPaused);
     });
     return { refresh: () => send(FRAME_CHANNELS.autoSaveChanged, autoSave()) };
 }

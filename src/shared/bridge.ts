@@ -11,6 +11,7 @@ export const SESSION_CHANNELS = {
 export const FRAME_CHANNELS = {
     readAutoSave: "frame:auto-save",
     autoSaveChanged: "frame:auto-save-changed",
+    pause: "frame:pause",
     theme: "frame:theme",
 } as const;
 
@@ -31,6 +32,8 @@ export interface StemhubBridge {
         autoSave(): Promise<AutoSaveStatus | null>;
         /** Gives what stops listening. */
         onAutoSave(listener: (status: AutoSaveStatus | null) => void): () => void;
+        /** For an hour, or ends the pause. */
+        pause(isPaused: boolean): void;
         /** The page's theme: the system draws the window's buttons in it. */
         showTheme(isDark: boolean): void;
     };

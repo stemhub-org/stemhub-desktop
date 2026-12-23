@@ -17,6 +17,7 @@ describe("routes", () => {
             new Set([
                 "/",
                 "/local",
+                "/local/projects/:projectId",
                 "/login",
                 "/register",
                 "/dashboard",

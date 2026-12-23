@@ -6,7 +6,7 @@ import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
 import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
-import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
+import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
 import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
@@ -107,7 +107,7 @@ function openSession(): Session {
 }
 
 /** The window's own title bar. */
-function openFrame(autoSave: () => AutoSaveStatus | null): WindowFrame {
+function openFrame(autoSave: () => AutoSaveStatus | null, pause: (isPaused: boolean) => void): WindowFrame {
     return serveWindowFrame({
         ipc: ipcMain,
         appOrigin: PAGES_ORIGIN,
@@ -118,6 +118,7 @@ function openFrame(autoSave: () => AutoSaveStatus | null): WindowFrame {
             if (process.platform !== "darwin") mainWindow?.setTitleBarOverlay({ ...colors, height: BUTTONS_HEIGHT });
         },
         autoSave,
+        pause,
     });
 }
 
@@ -134,7 +135,7 @@ const DIALOGS: Dialogs = {
     chooseFile: ({ extensions, dawName }) => choose("Find the project file", { properties: ["openFile"], filters: [{ name: dawName, extensions: [...extensions] }] }),
 };
 
-/** The Local home. */
+/** The Local pages. */
 const openProjects = (projects: () => Core["projects"] | null): ServedProjects =>
     serveProjects({
         ipc: ipcMain,
@@ -149,7 +150,7 @@ const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
 
 /** undefined: the page it is on. */
 function pathOf(target: MenuTarget): string | undefined {
-    if (target.page === "project") return `/projects?id=${target.projectId}`;
+    if (target.page === "project") return `/local/projects/${target.projectId}`;
     return target.page === "settings" ? "/dashboard/settings" : undefined;
 }
 
@@ -189,7 +190,10 @@ function startCore(session: Session): void {
     let menu: Menu | null = null;
     let lastSave: LastSaveKeeper | null = null;
     let opened: Core | null = null;
-    const frame = openFrame(() => opened && { pausedUntil: opened.autoSave.pausedUntil });
+    const frame = openFrame(
+        () => opened && { pausedUntil: opened.autoSave.pausedUntil },
+        (isPaused) => opened?.autoSave.pause(isPaused ? Date.now() + PAUSE_MS : null),
+    );
     const projects = openProjects(() => opened?.projects ?? null);
     // Even if the rest fails to start: with no window open, it is the only way to the app.
     const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
@@ -212,6 +216,7 @@ function startCore(session: Session): void {
             lastSave?.saved(saved);
             box?.saved(saved);
         },
+        onDescribed: (versionId, message) => lastSave?.described(versionId, message),
         onSent: (sent) => {
             lastSave?.sent(sent);
             box?.sent(sent);
@@ -225,11 +230,7 @@ function startCore(session: Session): void {
             projects.changed();
             const last = keepLastSave(core.nameOf, () => menu?.refresh());
             lastSave = last;
-            const setMessage: Core["setMessage"] = async (versionId, message) => {
-                await core.setMessage(versionId, message);
-                last.described(versionId, message);
-            };
-            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core: { nameOf: core.nameOf, setMessage }, openWindow: openBoxWindow });
+            box = serveSaveBox({ ipc: ipcMain, appOrigin: PAGES_ORIGIN, core, openWindow: openBoxWindow });
             menu = serveMenu({
                 ipc: ipcMain,
                 appOrigin: PAGES_ORIGIN,
