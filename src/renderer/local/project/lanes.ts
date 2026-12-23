@@ -60,17 +60,46 @@ export interface Selection {
 
 /** The version a branch starts from. The website's type doesn't have it. */
 type Started = Branch & { start_version_id?: string | null };
+export const startOf = (branch: Started): string | null => branch.start_version_id ?? null;
 
 /** The one to go on with on this branch: its last, or the one it starts from while it has none. */
 export function lastOn(lanes: readonly HistoryLane[], { branch, versions }: HistoryLane): HistoryVersion | null {
     if (!versions) return null;
-    const { start_version_id: start } = branch as Started;
+    const start = startOf(branch);
     return versions[0] ?? lanes.flatMap((lane) => lane.versions ?? []).find(({ entry }) => entry.version.id === start) ?? null;
 }
 
 /** Whether the version this branch starts from is on none of the project's branches: there is nothing to go on with. */
 export const isStartGone = (lanes: readonly HistoryLane[], lane: HistoryLane): boolean =>
-    lanes.every(({ versions }) => versions) && Boolean((lane.branch as Started).start_version_id) && lastOn(lanes, lane) === null;
+    lanes.every(({ versions }) => versions) && startOf(lane.branch) !== null && lastOn(lanes, lane) === null;
+
+/** The one that can be replaced: every project starts with it. */
+export const mainLaneOf = (lanes: readonly HistoryLane[]): HistoryLane | undefined => lanes.find(({ branch }) => branch.name === MAIN);
+
+/** A version of main, as the API lists them. */
+export interface MainVersion {
+    id: string;
+    /** The version it was made from, when main was replaced then. */
+    merged_version_id: string | null;
+}
+
+/** All that this branch comes from: its versions, then those of the branch it starts from up to there, and so on. */
+function originsOf(lanes: readonly HistoryLane[], { branch, versions = [] }: HistoryLane): ReadonlySet<string> {
+    const start = startOf(branch);
+    const own = versions.map(({ entry }) => entry.version.id);
+    if (start === null) return new Set(own);
+    const from = lanes.find((lane) => lane.branch.id !== branch.id && lane.versions?.some(({ entry }) => entry.version.id === start));
+    if (!from) return new Set([...own, start]);
+    const before = from.versions!.slice(from.versions!.findIndex(({ entry }) => entry.version.id === start));
+    return new Set([...own, ...originsOf(lanes.filter((lane) => lane.branch.id !== branch.id), { ...from, versions: before })]);
+}
+
+/** How many of main's versions, newest first, this branch doesn't come from: what they changed isn't in it. null when it can't be told: it comes from none of them. */
+export function savedSince(main: readonly MainVersion[], lanes: readonly HistoryLane[], lane: HistoryLane): number | null {
+    const origins = originsOf(lanes, lane);
+    const known = main.findIndex(({ id, merged_version_id: from }) => origins.has(id) || (from !== null && origins.has(from)));
+    return known === -1 && main.length > 0 ? null : Math.max(known, 0);
+}
 
 /** The version asked for, or else the last one of the branch asked for, or else of the usual one. */
 export function selectionOf(lanes: readonly HistoryLane[], asked: { versionId: string | null; branchId: string | null }, usualBranchId: string | null): Selection | null {

@@ -54,6 +54,7 @@ export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew }: 
                                 >
                                     <GitBranch size={14} aria-hidden="true" className="shrink-0" />
                                     <span className="truncate">{name}</span>
+                                    {" "}
                                     {here.has(id) && <span className="ml-auto shrink-0 pl-3 text-xs font-normal text-foreground-muted">On this computer</span>}
                                 </button>
                             </li>

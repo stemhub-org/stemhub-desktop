@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { vi } from "vitest";
 import { ApiError } from "../api/errors";
-import type { Activity, Branch, NewVersion, Project, Version } from "../api/schemas";
+import type { Activity, Branch, NewVersion, Project, PullRequest, Version } from "../api/schemas";
 
 export const ME = randomUUID();
 export const PROJECT = randomUUID();
@@ -13,14 +13,16 @@ export function fakeServer() {
     const files = new Set<string>();
     const branches = new Map<string, { name: string; start: string | null; by?: string; project?: string }>([[MAIN, { name: "main", start: null }]]);
     const projects = new Map<string, Project>([[PROJECT, { id: PROJECT, name: "Night Drive", owner_id: ME }]]);
-    const versions = new Map<string, NewVersion & { branch: string; by?: string; at: string }>();
+    const versions = new Map<string, NewVersion & { branch: string; by?: string; at: string; from?: string | null }>();
+    const proposals = new Map<string, PullRequest>();
     const headOf = (branch: string) => [...versions.values()].findLast((version) => version.branch === branch)?.version_id ?? branches.get(branch)?.start ?? null;
     const now = () => new Date().toISOString();
-    const toVersion = ({ version_id: id, branch, manifest, by, at, message, parent_version_id = null }: NewVersion & { branch: string; by?: string; at: string }) =>
-        ({ id, branch_id: branch, manifest_json: manifest, created_by: by ?? null, created_at: at, message, parent_version_id }) as Version;
+    const toVersion = ({ version_id: id, branch, manifest, by, at, message, parent_version_id = null, from = null }: NewVersion & { branch: string; by?: string; at: string; from?: string | null }) =>
+        ({ id, branch_id: branch, manifest_json: manifest, created_by: by ?? null, created_at: at, message, parent_version_id, merged_version_id: from }) as Version;
     const toBranch = (id: string) => ({ id, name: branches.get(id)!.name, start_version_id: branches.get(id)!.start, created_by: branches.get(id)!.by ?? null }) as Branch;
     return {
         files,
+        proposals,
         branches,
         projects,
         versions,
@@ -75,6 +77,27 @@ export function fakeServer() {
             projects.set(project.id, project);
             branches.set(randomUUID(), { name: "main", start: null, by: ME, project: project.id });
             return project;
+        }),
+        listPullRequests: vi.fn(async (_project: string) => [...proposals.values()]),
+        createPullRequest: vi.fn(async (_project: string, { source, target }: { source: string; target: string; title: string }) => {
+            const proposal = { id: randomUUID(), source_branch_id: source, target_branch_id: target, status: "OPEN", target_head_version_id: headOf(target), created_by: ME };
+            proposals.set(proposal.id, proposal);
+            return proposal;
+        }),
+        acceptPullRequest: vi.fn(async (id: string, sourceVersion: string) => {
+            const { source_branch_id: source, target_branch_id: target, ...proposal } = proposals.get(id)!;
+            if (headOf(source) !== sourceVersion) throw new ApiError("refused", "The source branch has new versions", { status: 409 });
+            if (headOf(target) !== proposal.target_head_version_id) throw new ApiError("refused", "The target branch has new versions", { status: 409 });
+            const version_id = randomUUID();
+            versions.set(version_id, { ...versions.get(sourceVersion)!, version_id, branch: target, parent_version_id: headOf(target), by: ME, at: now(), from: sourceVersion });
+            const accepted = { ...proposal, source_branch_id: source, target_branch_id: target, status: "MERGED" };
+            proposals.set(id, accepted);
+            return accepted;
+        }),
+        closePullRequest: vi.fn(async (id: string) => {
+            const closed = { ...proposals.get(id)!, status: "CLOSED" };
+            proposals.set(id, closed);
+            return closed;
         }),
         createBranch: vi.fn(async (project: string, name: string, start: string | null) => {
             if (start !== null && !versions.has(start)) throw new ApiError("refused", "no such start", { status: 400 });

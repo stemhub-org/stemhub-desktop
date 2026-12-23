@@ -4,8 +4,8 @@ import { GitBranch } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { branchNameFrom, type ProjectFile } from "../../../shared/projects";
-import { ask } from "../useAct";
 import { BranchName, isNameFree, nameFrom } from "./BranchName";
+import { useToldAct } from "./useToldAct";
 
 interface Props {
     file: ProjectFile;
@@ -22,8 +22,7 @@ interface Props {
 
 export function NewBranchDialog({ file, versionId, versionLabel, branchName, branchNames, onClose, onMade }: Props) {
     const [name, setName] = useState(() => nameFrom(branchName, branchNames));
-    const [isMaking, setIsMaking] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
+    const { isBusy: isMaking, problem, run, close } = useToldAct({ onClose, onDone: onMade });
     const body = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const field = body.current?.querySelector("input");
@@ -31,19 +30,8 @@ export function NewBranchDialog({ file, versionId, versionLabel, branchName, bra
         field?.select();
     }, []);
 
-    const make = async () => {
-        if (isMaking || !isNameFree(name, branchNames)) return;
-        setIsMaking(true);
-        setProblem(null);
-        const refused = await ask({ type: "new_branch", file: file.file, versionId, name: branchNameFrom(name) });
-        setIsMaking(false);
-        if (refused === null) onMade();
-        else setProblem(refused);
-    };
-
-    // Its end has to be told.
-    const close = () => {
-        if (!isMaking) onClose();
+    const make = () => {
+        if (isNameFree(name, branchNames)) void run({ type: "new_branch", file: file.file, versionId, name: branchNameFrom(name) });
     };
 
     return (
@@ -54,14 +42,14 @@ export function NewBranchDialog({ file, versionId, versionLabel, branchName, bra
             footer={
                 <>
                     <Button variant="ghost" disabled={isMaking} onClick={close}>Cancel</Button>
-                    <Button icon={<GitBranch size={16} aria-hidden="true" />} loading={isMaking} disabled={!isNameFree(name, branchNames)} onClick={() => void make()}>Create</Button>
+                    <Button icon={<GitBranch size={16} aria-hidden="true" />} loading={isMaking} disabled={!isNameFree(name, branchNames)} onClick={make}>Create</Button>
                 </>
             }
         >
             <div ref={body} className="flex flex-col gap-4">
                 <p className="text-sm break-words text-foreground-muted">Starts from {versionLabel}.</p>
                 {/* once made, its name is taken: by itself */}
-                <BranchName name={name} names={isMaking ? [] : branchNames} onChange={setName} onDone={() => void make()} />
+                <BranchName name={name} names={isMaking ? [] : branchNames} onChange={setName} onDone={make} />
                 <p className="text-sm break-words text-foreground-muted">
                     {file.name} stays where it is, in {file.folder}, and its next saves go on this branch. {branchName} stays as it is now.
                 </p>

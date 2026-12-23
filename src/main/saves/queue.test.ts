@@ -118,6 +118,13 @@ describe("SaveQueue", () => {
         await allSent();
         expect([MAIN, next].map(server.messagesOf)).toEqual([["one", "two"], ["three"]]);
         expect(await queue.moveToBranch(join(root, "other.flp"), second, next)).toBe(false);
+        // main replaced with it: the same contents, as another version.
+        const third = copies.find(file)!.version_id!;
+        const same = server.push(MAIN);
+        expect(await queue.moveToBranch(file, third, MAIN, same)).toBe(true);
+        await save("four");
+        await allSent();
+        expect(server.messagesOf(MAIN)).toEqual(["one", "two", "theirs", "four"]);
     });
 
     it("leaves a file stopped when that is asked while it is copied", async () => {

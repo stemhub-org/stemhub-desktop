@@ -22,6 +22,7 @@ const actionSchema: z.ZodType<ProjectAction> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("open"), file }),
     requestedSchema.extend({ type: z.literal("restore_version"), then: thenSchema, isOpened: z.boolean() }),
     z.object({ type: z.literal("new_branch"), file, versionId, name: branchName }),
+    z.object({ type: z.literal("replace_main"), projectId, branchId: z.guid(), versionId, mainId: z.guid(), mainVersionId: versionId.nullable() }),
     z.object({ type: z.literal("choose_restore_folder"), projectId }),
     z.object({ type: z.literal("set_message"), versionId, message: z.string().max(MAX_MESSAGE_LENGTH).nullable() }),
     z.object({ type: z.enum(["stop", "resume", "restore", "cancel_restore"]), projectId }),

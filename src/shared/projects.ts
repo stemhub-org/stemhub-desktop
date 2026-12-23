@@ -156,6 +156,17 @@ export interface RestorePlan {
     newer: { saved: string; here: string } | null;
 }
 
+/** main gets the last version of another branch, as a new one. */
+export interface ReplaceMain {
+    projectId: string;
+    branchId: string;
+    /** The branch's last version, as the user saw it. */
+    versionId: string;
+    mainId: string;
+    /** main's last version, or the one it starts from, as the user saw it. null: none. */
+    mainVersionId: string | null;
+}
+
 export type ProjectAction =
     /** In its DAW. */
     | { type: "open"; file: string }
@@ -163,6 +174,7 @@ export type ProjectAction =
     | ({ type: "restore_version"; then: RestoreThen; isOpened: boolean } & RestoreRequested)
     /** From the version this file holds. Its next saves go there; it stays where it is. */
     | { type: "new_branch"; file: string; versionId: string; name: string }
+    | ({ type: "replace_main" } & ReplaceMain)
     /** Asks in which folder the project's versions are to be restored. */
     | { type: "choose_restore_folder"; projectId: string }
     /** null: no message. */

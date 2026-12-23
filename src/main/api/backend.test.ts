@@ -60,7 +60,19 @@ describe.skipIf(!baseUrl)("the StemHub API", () => {
         expect((await api.getVersion(version.id)).message).toBe("Louder kick");
         expect((await api.listVersions(main.id, { limit: 10 })).map(({ id }) => id)).toEqual([version.id]);
         expect(await api.listVersions(main.id, { limit: 10, before: version.id })).toEqual([]);
-        expect((await api.createBranch(project.id, "remix", version.id)).start_version_id).toBe(version.id);
+        const remix = await api.createBranch(project.id, "remix", version.id);
+        expect(remix.start_version_id).toBe(version.id);
+
+        const remixed = await api.createVersion(remix.id, { ...save, version_id: randomUUID(), expected_head_version_id: version.id, parent_version_id: version.id });
+        const propose = () => api.createPullRequest(project.id, { source: remix.id, target: main.id, title: "Remix" });
+        const first = await propose();
+        expect(first).toMatchObject({ status: "OPEN", source_branch_id: remix.id, target_branch_id: main.id, target_head_version_id: version.id });
+        await expect(api.acceptPullRequest(first.id, version.id)).rejects.toMatchObject({ kind: "refused", status: 409, retryable: false });
+        expect((await api.closePullRequest(first.id)).status).toBe("CLOSED");
+        const second = await propose();
+        expect((await api.listPullRequests(project.id)).map(({ id, status }) => [id, status])).toEqual(expect.arrayContaining([[first.id, "CLOSED"], [second.id, "OPEN"]]));
+        expect((await api.acceptPullRequest(second.id, remixed.id)).status).toBe("MERGED");
+        expect(await api.listVersions(main.id, { limit: 1 })).toMatchObject([{ merged_version_id: remixed.id, parent_version_id: version.id }]);
 
         const received: Uint8Array[] = [];
         for await (const chunk of await api.downloadFile(project.id, sha256)) received.push(chunk);

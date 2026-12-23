@@ -18,6 +18,8 @@ export interface ProjectHistory {
     /** Why they aren't there, or are those known before. */
     error: unknown;
     retry: () => void;
+    /** Something was done on StemHub, which this computer's files may not show. */
+    refresh: () => void;
 }
 
 export function useProjectHistory(projectId: string, files: readonly ProjectFile[], waiting: readonly WaitingVersion[], messages: LocalProjects["messages"]): ProjectHistory {
@@ -25,7 +27,7 @@ export function useProjectHistory(projectId: string, files: readonly ProjectFile
     const { data: me } = useCurrentUser();
     const { data: pullRequests } = usePullRequests(projectId);
     const refresh = useRefresh(projectId);
-    const leaving = useLeaving(files, waiting, refresh);
+    const { leaving, refreshAll } = useLeaving(files, waiting, refresh);
 
     const branches = inOrder(summary.data?.summary.branches ?? []);
     const queries = useBranchesDiffHistory(branches.map(({ id }) => id));
@@ -46,6 +48,7 @@ export function useProjectHistory(projectId: string, files: readonly ProjectFile
         lanes: summary.data ? lanesOf(histories, [...leaving, ...waiting], messages, me ? { id: me.id, username: me.username } : null) : null,
         error: isOffline ? new Error(OFFLINE) : (summary.error ?? queries.find(({ data, error }) => data && error)?.error ?? null),
         retry: () => void summary.refetch(),
+        refresh: () => void refreshAll(true),
     };
 }
 
@@ -90,7 +93,7 @@ function useRefresh(projectId: string): (isChangedHere: boolean) => Promise<bool
  * Refreshes regularly, and when this computer saved, sent or restored a version.
  * Gives the versions just sent (or discarded), until StemHub's answer tells what became of them.
  */
-function useLeaving(files: readonly ProjectFile[], waiting: readonly WaitingVersion[], refresh: (isChangedHere: boolean) => Promise<boolean>): readonly WaitingVersion[] {
+function useLeaving(files: readonly ProjectFile[], waiting: readonly WaitingVersion[], refresh: (isChangedHere: boolean) => Promise<boolean>): { leaving: readonly WaitingVersion[]; refreshAll: (isChangedHere: boolean) => Promise<void> } {
     const known = JSON.stringify([waiting.map(({ versionId }) => versionId), files.map(({ branchId, versionId }) => [branchId, versionId])]);
     const [last, setLast] = useState<{ known: string; waiting: readonly WaitingVersion[]; leaving: readonly WaitingVersion[] }>({ known, waiting, leaving: [] });
     // While it renders: shown without the version even once, the page would lose the message being typed.
@@ -111,5 +114,5 @@ function useLeaving(files: readonly ProjectFile[], waiting: readonly WaitingVers
         refreshed.current = known;
         void refreshAll(true);
     }, [known, refreshAll]);
-    return last.leaving;
+    return { leaving: last.leaving, refreshAll };
 }

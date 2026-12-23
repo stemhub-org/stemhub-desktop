@@ -32,6 +32,9 @@ let change: () => void;
 let server: { branches: Record<string, VersionDiffHistoryEntry[]>; problem: Error | null; historyProblem: Error | null; pullRequests: object[] };
 /** The versions branches start from. */
 let starts: Record<string, string>;
+/** What main's versions were made from. */
+let merged: Record<string, string>;
+let role: string | null;
 const doIt = vi.fn<(action: ProjectAction) => Promise<string | null>>();
 const plan = vi.fn<ProjectsBridge["planRestore"]>();
 const PLAN: RestorePlan = { folder: "~/Projects/Song (V1)", dawName: "FL Studio", openingHint: "Close its welcome window.", newer: null };
@@ -42,6 +45,8 @@ beforeEach(() => {
     doIt.mockResolvedValue(null);
     plan.mockResolvedValue(PLAN);
     starts = {};
+    merged = {};
+    role = null;
     shown = { cards: [card()], elsewhere: [], files: [file()], waiting: [], messages: {}, folders: [], isChecked: true, problem: null };
     server = { branches: { main: [entry("v2", { message: "Bass rewrite", ...compared("v1", "Volume lowered", "EQ added in slot 2") }), entry("v1")], ideas: [entry("i1", { author: MAYA, message: "Vocal chops", ...compared("v1") })] }, problem: null, historyProblem: null, pullRequests: [] };
     vi.mocked(apiFetch).mockImplementation(async (url) => {
@@ -49,11 +54,13 @@ beforeEach(() => {
         if (path === "/auth/me") return ME as never;
         if (server.problem) throw server.problem;
         if (path.endsWith("/pull-requests")) return server.pullRequests as never;
+        if (path.endsWith("/collaborators/")) return (role ? [{ user_id: ME.id, role }] : []) as never;
+        if (path.includes("/versions/?limit=")) return server.branches.main!.map(({ version: { id } }) => ({ id, merged_version_id: merged[id] ?? null })) as never;
         if (path.endsWith("/stats/activity")) return { total_versions: Object.values(server.branches).flat().length } as never;
         const branch = /^\/branches\/([\w-]+)\//.exec(path)?.[1];
         if (branch && server.historyProblem) throw server.historyProblem;
         if (branch) return server.branches[branch] as never;
-        return { project: { id: "p1", name: "Night Drive" }, branches: Object.keys(server.branches).map((id) => ({ id, name: id, created_at: "2026-12-01T10:00:00Z", start_version_id: starts[id] ?? null })) } as never;
+        return { project: { id: "p1", name: "Night Drive", owner: { id: role ? "someone" : ME.id } }, branches: Object.keys(server.branches).map((id) => ({ id, name: id, created_at: "2026-12-01T10:00:00Z", start_version_id: starts[id] ?? null })) } as never;
     });
     window.stemhub.projects = { planRestore: plan, read: async () => shown, refresh: vi.fn(), act: doIt, onChange: (listener) => ((change = listener), vi.fn()) };
 });
@@ -358,7 +365,7 @@ describe("branches", () => {
         const { where } = await open();
         expect(button(/^Switch to/)).toBeNull();
         await click("Branch: main");
-        expect(screen.getByRole("list", { name: "Branches" }).textContent).toBe("mainOn this computerideas");
+        expect(screen.getByRole("list", { name: "Branches" }).textContent).toBe("main On this computerideas ");
         await click("ideas");
         await click("Switch to ideas");
         expect(where()).toBe("/local/projects/p1?branch=ideas&restore=switch");
@@ -442,6 +449,138 @@ describe("branches", () => {
         shown = { ...shown, files: [file({ branchId: "louder" })] };
         await open();
         expect(screen.getByText("Next saves go on louder")).toBeTruthy();
+    });
+});
+
+describe("replacing main", () => {
+    const dialog = () => screen.getByRole("dialog");
+    const REPLACE = { type: "replace_main", projectId: "p1", branchId: "ideas", versionId: "i1", mainId: "main", mainVersionId: "v2" };
+    const start = async () => {
+        const opened = await open("/local/projects/p1?branch=ideas");
+        await click("Replace main");
+        await settle();
+        return opened;
+    };
+
+    it("gives it the branch's last version, then shows it", async () => {
+        starts = { ideas: "v2" };
+        shown = { ...shown, files: [file({ file: "/Music/Ideas.flp", name: "Ideas.flp", branchId: "ideas", versionId: "i1" }), file()] };
+        const { where } = await start();
+        expect(within(dialog()).getByText("main gets a new version, the same as V1 of ideas. Everything saved on main before stays in its history.")).toBeTruthy();
+        expect(within(dialog()).getByText("Ideas.flp stays where it is, in Music, and its next saves go on main.")).toBeTruthy();
+        expect(within(dialog()).getByText("Song.flp, in Music, keeps main as it is now. Its next save will start a branch of its own.")).toBeTruthy();
+        expect(within(dialog()).queryByRole("alert")).toBeNull();
+        // Not on what replaces it: the user has to read first.
+        expect(document.activeElement).toBe(button("Cancel"));
+        doIt.mockImplementationOnce(async () => {
+            server.branches.main = [entry("v3"), ...server.branches.main!];
+            return null;
+        });
+        await click("Replace");
+        await settle();
+        expect(doIt.mock.calls).toEqual([[REPLACE]]);
+        expect(where()).toBe("/local/projects/p1?branch=main");
+        // Though no file of this computer changed.
+        expect(picked()).toEqual(["V3 on main"]);
+    });
+
+    it("shows what changed after a refusal, before the user tries again", async () => {
+        starts = { ideas: "v2" };
+        await start();
+        server.branches = { main: [entry("v3"), ...server.branches.main!], ideas: [entry("i2"), ...server.branches.ideas!] };
+        doIt.mockResolvedValueOnce("Someone saved on main meanwhile.");
+        await click("Replace");
+        await settle();
+        expect(within(dialog()).getAllByRole("alert").map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/^1 version was saved on main since/), "Someone saved on main meanwhile."]);
+        expect(within(dialog()).getByText(/the same as V2 of ideas/)).toBeTruthy();
+        await click("Replace");
+        expect(doIt).toHaveBeenLastCalledWith({ ...REPLACE, versionId: "i2", mainVersionId: "v3" });
+    });
+
+    it("stays with its branch and tells how it ended, whatever the page shows by then", async () => {
+        const ideas = file({ file: "/Music/Ideas.flp", name: "Ideas.flp", branchId: "ideas", versionId: "i1" });
+        shown = { ...shown, cards: [card({ file: ideas.file })], files: [ideas] };
+        await open();
+        await click("Replace main");
+        await settle();
+        let end: (problem: string) => void = () => undefined;
+        doIt.mockImplementationOnce(() => new Promise((resolve) => (end = resolve)));
+        await click("Replace");
+        // Saved in the DAW, then on main.
+        shown = { ...shown, waiting: [waits("i2", { branchId: "ideas" })], files: [{ ...ideas, branchId: "main", versionId: "v2" }] };
+        await act(async () => change());
+        await act(async () => end("main is replaced, but Ideas.flp was saved meanwhile."));
+        expect(button("Branch: main")).toBeTruthy();
+        expect(within(dialog()).getByText("main is replaced, but Ideas.flp was saved meanwhile.")).toBeTruthy();
+        await click("Cancel");
+        await click("Branch: main");
+        await click(/^ideas/);
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("moves the files left behind when the answer was lost", async () => {
+        merged = { v2: "i1" };
+        shown = { ...shown, files: [file({ branchId: "ideas", versionId: "i1", isThere: false })] };
+        await start();
+        expect(within(dialog()).getByText("main is already the same as V1 of ideas.")).toBeTruthy();
+        expect(within(dialog()).getByText(/^Song\.flp stays where it is/)).toBeTruthy();
+        await click("Go on with main");
+        expect(doIt).toHaveBeenLastCalledWith(REPLACE);
+    });
+
+    it("says that the branch is gone", async () => {
+        await start();
+        delete server.branches.ideas;
+        doIt.mockResolvedValueOnce("This branch isn't in this project anymore.");
+        await click("Replace");
+        await settle();
+        expect(within(dialog()).getByText("ideas isn't there anymore.")).toBeTruthy();
+        expect(button("Replace")!.hasAttribute("disabled")).toBe(true);
+    });
+
+    it("warns when nothing tells what the branch comes from", async () => {
+        await start();
+        expect(within(dialog()).getByRole("alert").textContent).toMatch(/^ideas doesn't come from the last versions of main\./);
+    });
+
+    it("warns of what others saved on it since the branch started", async () => {
+        starts = { ideas: "v1" };
+        await start();
+        expect(within(dialog()).getByRole("alert").textContent).toBe("1 version was saved on main since ideas started. What it changed won't be in the new version.");
+    });
+
+    it("says when there is nothing to replace", async () => {
+        merged = { v2: "i1" };
+        await start();
+        expect(within(dialog()).getByText("main is already the same as V1 of ideas: there is nothing to replace.")).toBeTruthy();
+        expect(button("Replace")!.hasAttribute("disabled")).toBe(true);
+        await click("Cancel");
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("can't be done before main's versions are known", async () => {
+        await open("/local/projects/p1?branch=ideas");
+        server.problem = new Error("offline");
+        await click("Replace main");
+        await settle();
+        expect(button("Replace")!.hasAttribute("disabled")).toBe(true);
+        server.problem = null;
+        await click("Try again");
+        await settle();
+        expect(button("Replace")!.hasAttribute("disabled")).toBe(false);
+    });
+
+    it("is for the owner and the Admins, from another branch that has versions", async () => {
+        role = "Editor";
+        const { view } = await open("/local/projects/p1?branch=ideas");
+        expect(button("Replace main")).toBeNull();
+        view.unmount();
+        role = "Admin";
+        await open("/local/projects/p1?branch=ideas");
+        expect(button("Replace main")).toBeTruthy();
+        await click("Branch: ideas");
+        await click("main On this computer");
+        expect(button("Replace main")).toBeNull();
     });
 });
 

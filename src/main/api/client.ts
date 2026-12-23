@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { answerError, ApiError, foreignAnswerError, networkError, parseJson, signedOutError } from "./errors";
 import { fileForm } from "./fileBody";
-import { activitySchema, branchSchema, missingFilesSchema, projectSchema, userSchema, versionSchema, type Activity, type Branch, type NewVersion, type Project, type User, type Version } from "./schemas";
+import { activitySchema, branchSchema, missingFilesSchema, projectSchema, pullRequestSchema, userSchema, versionSchema, type Activity, type Branch, type NewVersion, type Project, type PullRequest, type User, type Version } from "./schemas";
 
 const APP_VERSION_HEADER = "X-StemHub-App-Version";
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -43,6 +43,13 @@ export interface ApiClient {
     listVersions(branchId: string, page: { limit: number; before?: string }): Promise<Version[]>;
     /** What happened in a project, newest first. */
     listActivity(projectId: string, limit: number): Promise<Activity[]>;
+    listPullRequests(projectId: string): Promise<PullRequest[]>;
+    /** From the source's last version into the target. */
+    createPullRequest(projectId: string, branches: { source: string; target: string; title: string }): Promise<PullRequest>;
+    /** The target gets the source's last version, as a new one. Refused if that isn't `sourceVersionId`, or if someone saved on the target since it was opened. */
+    acceptPullRequest(id: string, sourceVersionId: string): Promise<PullRequest>;
+    /** Nothing is changed. */
+    closePullRequest(id: string): Promise<PullRequest>;
     getVersion(versionId: string): Promise<Version>;
     createVersion(branchId: string, version: NewVersion): Promise<Version>;
     updateMessage(versionId: string, message: string | null): Promise<Version>;
@@ -146,6 +153,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
             return read(z.array(versionSchema), `/branches/${branchId}/versions/?${query}`);
         },
         listActivity: async (projectId, limit) => (await read(z.object({ items: z.array(activitySchema) }), `/projects/${projectId}/activity?limit=${limit}`)).items,
+        listPullRequests: (projectId) => read(z.array(pullRequestSchema), `/projects/${projectId}/pull-requests`),
+        createPullRequest: (projectId, { source, target, title }) =>
+            read(pullRequestSchema, `/projects/${projectId}/pull-requests`, { method: "POST", json: { source_branch_id: source, target_branch_id: target, title } }),
+        acceptPullRequest: (id, sourceVersionId) =>
+            read(pullRequestSchema, `/pull-requests/${id}/accept`, { method: "POST", json: { expected_source_head_version_id: sourceVersionId } }),
+        closePullRequest: (id) => read(pullRequestSchema, `/pull-requests/${id}/close`, { method: "POST" }),
         getVersion: (versionId) => read(versionSchema, `/versions/${versionId}`),
         createVersion: (branchId, version) => read(versionSchema, `/branches/${branchId}/versions/from-manifest`, { method: "POST", json: version }),
         updateMessage: (versionId, message) => read(versionSchema, `/versions/${versionId}`, { method: "PATCH", json: { message } }),

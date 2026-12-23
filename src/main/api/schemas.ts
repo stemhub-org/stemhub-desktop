@@ -31,6 +31,17 @@ export const versionSchema = z.object({
     created_at: z.string(),
 });
 
+export const pullRequestSchema = z.object({
+    id,
+    source_branch_id: id,
+    target_branch_id: id,
+    /** The API can add some. */
+    status: z.string(),
+    /** The target's last version when it was opened: it can't be accepted once there is a newer one. */
+    target_head_version_id: id.nullable(),
+    created_by: id.nullable(),
+});
+
 const activityBranchSchema = z.object({ id, name: z.string(), is_deleted: z.boolean() });
 
 export const activitySchema = z.object({
@@ -50,6 +61,7 @@ export type User = z.infer<typeof userSchema>;
 export type Project = z.infer<typeof projectSchema>;
 export type Branch = z.infer<typeof branchSchema>;
 export type Version = z.infer<typeof versionSchema>;
+export type PullRequest = z.infer<typeof pullRequestSchema>;
 export type Activity = z.infer<typeof activitySchema>;
 
 export interface NewVersion {

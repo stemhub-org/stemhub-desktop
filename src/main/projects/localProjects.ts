@@ -1,7 +1,7 @@
 // The projects on this computer as the Local pages show them, and what can be done with them.
 import { stat } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
-import type { LocalProjects as Shown, ProjectAction, ProjectFile, RestorePlan, RestoreRequested, WaitingVersion, WatchedFolder } from "../../shared/projects";
+import type { LocalProjects as Shown, ProjectAction, ProjectFile, ReplaceMain, RestorePlan, RestoreRequested, WaitingVersion, WatchedFolder } from "../../shared/projects";
 import type { ApiClient } from "../api/client";
 import { isCheckedAtStart, type AutoSave, type PendingFile } from "../autosave";
 import { dawFor, openProject } from "../daws";
@@ -16,6 +16,7 @@ import { presenceOf, type Presence } from "./presence";
 import { projectCards, type Card } from "./projectCards";
 import { ProjectRestores, samplesWarning, type ProjectRestoresOptions } from "./projectRestores";
 import { problemOf, Refused } from "./refused";
+import { replaceMain } from "./replaceMain";
 import { ServerView } from "./serverView";
 import { folderLabel, type WatchedFolders } from "./watchedFolders";
 
@@ -33,7 +34,7 @@ export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "rest
     autoSave: Pick<AutoSave, "list" | "answer" | "saved">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
-    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch"> }>;
+    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
     knownAccount: () => string | null;
     setMessage: (versionId: string, message: string | null) => Promise<void>;
     /** Looks at the folders to follow again. */
@@ -138,6 +139,8 @@ export class LocalProjects {
                 return this.restoreVersion(action, openPath);
             case "new_branch":
                 return this.startBranch(action);
+            case "replace_main":
+                return this.replaceMain(action);
             case "choose_restore_folder": {
                 const account = this.account();
                 const folder = await dialogs.chooseFolder("restore");
@@ -191,6 +194,12 @@ export class LocalProjects {
         const { api } = await signedIn();
         // Even when it ends badly, the branch may be there.
         await startBranch({ copy: this.copyOf(file), versionId, name }, api, queue).finally(() => this.refresh());
+    }
+
+    private async replaceMain(asked: ReplaceMain): Promise<void> {
+        const { signedIn, queue } = this.options;
+        const { account, api } = await signedIn();
+        await replaceMain(asked, account, this.copiesOf(account), api, queue).finally(() => this.refresh());
     }
 
     /** What restoring a version would do, or why it can't be. */

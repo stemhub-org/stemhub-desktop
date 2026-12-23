@@ -24,6 +24,7 @@ import { FilesHere } from "./FilesHere";
 import { fileHolding, fileOn, fileToMove, isWorkedOn } from "./files";
 import { isStartGone, labelOf, lastOn, selectionOf, type Selection } from "./lanes";
 import { NewBranchDialog } from "./NewBranchDialog";
+import { ReplaceMain } from "./ReplaceMain";
 import { RestoreDialog, type RestoreFor } from "./RestoreDialog";
 import { Sidebar } from "./Sidebar";
 import { useProjectHistory, type ProjectHistory } from "./useProjectHistory";
@@ -115,6 +116,17 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                                 <span className="truncate">Switch to {selection.lane.branch.name}</span>
                             </Button>
                         )}
+                        <ReplaceMain
+                            projectId={projectId}
+                            lanes={lanes}
+                            lane={selection.lane}
+                            files={files}
+                            onRefresh={history.refresh}
+                            onDone={(mainId) => {
+                                pick("branch", mainId);
+                                history.refresh();
+                            }}
+                        />
                     </div>
                 )}
             </header>

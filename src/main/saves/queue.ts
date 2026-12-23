@@ -144,14 +144,14 @@ export class SaveQueue {
         });
     }
 
-    /** The next saves of a file go on this branch, which starts from the version it holds. false: it holds another one by now. */
-    moveToBranch(file: string, versionId: string, branchId: string): Promise<boolean> {
+    /** The next saves of a file go on this branch, which starts from the version it holds, or has it as `sameId`. false: the file holds another one by now. */
+    moveToBranch(file: string, versionId: string, branchId: string, sameId = versionId): Promise<boolean> {
         // Not while it is being saved: that version goes where the file was.
         return this.inTurn(async () => {
             const { workingCopies } = this.options;
             const copy = workingCopies.find(file);
             if (copy?.version_id !== versionId) return false;
-            await workingCopies.set({ ...copy, branch_id: branchId });
+            await workingCopies.set({ ...copy, branch_id: branchId, version_id: sameId });
             return true;
         });
     }

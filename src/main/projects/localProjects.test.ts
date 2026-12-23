@@ -379,6 +379,24 @@ describe("a new branch", () => {
     });
 });
 
+it("replaces main with another branch, and shows it", async () => {
+    const version = server.push(MAIN);
+    const { id: branch } = await server.createBranch(PROJECT, "drop ideas", version);
+    const last = server.push(branch);
+    write("Projects/Song.flp");
+    const file = await link("Projects/Song.flp", { branch_id: branch, version_id: last });
+    queue.moveToBranch.mockImplementation(async (moved, _versionId, branch_id, version_id) => {
+        await copies.set({ ...copies.find(moved)!, branch_id, version_id: version_id! });
+        return true;
+    });
+    const asked = { type: "replace_main", projectId: PROJECT, branchId: branch, versionId: last, mainId: MAIN, mainVersionId: version } as const;
+    expect(await act(asked)).toBeNull();
+    const shown = await projects.read();
+    expect(shown.files).toMatchObject([{ file, branchId: MAIN, versionId: server.headOf(MAIN) }]);
+    expect(shown.cards).toMatchObject([{ state: { kind: "up_to_date" } }]);
+    expect(await act({ ...asked, branchId: randomUUID() })).toMatch(/isn't in this project/);
+});
+
 describe("restoring a version", () => {
     const chosen = (versionId: string, more: Partial<Extract<ProjectAction, { type: "restore_version" }>> = {}) => ({ type: "restore_version", projectId: PROJECT, versionId, number: 11, then: { kind: "listen" }, isOpened: true, ...more }) as const;
     const shownAs = (...parts: string[]) => (process.platform === "win32" ? join(...parts) : join("~", ...parts));

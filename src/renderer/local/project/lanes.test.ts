@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Branch, VersionDiffHistoryEntry } from "@/types/project";
 import type { WaitingVersion } from "../../../shared/projects";
-import { inOrder, labelOf, lanesOf, selectionOf, type BranchHistory } from "./lanes";
+import { inOrder, labelOf, lanesOf, mainLaneOf, savedSince, selectionOf, type BranchHistory } from "./lanes";
 
 const branch = (id: string, name = id, created_at = "2026-12-01") => ({ id, name, created_at }) as Branch;
 const entry = (id: string) => ({ version: { id } }) as VersionDiffHistoryEntry;
@@ -19,6 +19,24 @@ describe("a project's lanes", () => {
         expect(labels(lanes)).toEqual([["V4 d", "V3 c", "V2 b", "V1 a"], ["V1 e"], undefined]);
         expect(lanes[0]!.versions!.map(({ entry: { version } }) => version.message)).toEqual([null, "808 slide", "sent", null]);
         expect(lanes[0]!.versions![0]!.entry).toMatchObject({ status: "unsupported", status_message: expect.stringMatching(/Not on StemHub yet/), version: { author: { username: "Erwan" }, source_daw: "FL Studio", branch_name: "main" } });
+    });
+
+    it("tell how many versions of main a branch doesn't come from", () => {
+        const from = (id: string, start: string | null, ids: string[]): BranchHistory => ({ ...history(id, ids), branch: { ...branch(id), start_version_id: start } as Branch });
+        const lanes = lanesOf([from("main", null, ["m4", "m3", "m2", "m1"]), from("ideas", "m2", ["i2", "i1"]), from("louder", "i1", ["l1"]), from("own", null, ["o1"]), from("orphan", "gone", ["g1"])], [], {}, null);
+        const since = (id: string, merged: Record<string, string> = {}) =>
+            savedSince(["m4", "m3", "m2", "m1"].map((version) => ({ id: version, merged_version_id: merged[version] ?? null })), lanes, lanes.find((lane) => lane.branch.id === id)!);
+        expect(mainLaneOf(lanes)?.branch.id).toBe("main");
+        expect(since("ideas")).toBe(2);
+        // Through the branch it starts from.
+        expect(since("louder")).toBe(2);
+        // main was replaced with it before.
+        expect(since("ideas", { m3: "i1" })).toBe(1);
+        expect(since("louder", { m4: "i1" })).toBe(0);
+        // Not with what came after its start.
+        expect(since("louder", { m4: "i2" })).toBe(2);
+        expect([since("own"), since("orphan")]).toEqual([null, null]);
+        expect(savedSince([], lanes, lanes[1]!)).toBe(0);
     });
 
     it("show the version asked for, or the last one of a branch", () => {
