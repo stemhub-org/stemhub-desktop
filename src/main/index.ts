@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { autoUpdater } from "electron-updater";
-import { app, autoUpdater as systemUpdater, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, shell, type OpenDialogOptions, type Tray } from "electron";
+import { app, autoUpdater as systemUpdater, BrowserWindow, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, session as electronSession, shell, type OpenDialogOptions, type Tray } from "electron";
 import { exchangeCode } from "./api/signIn";
 import { BrowserSignIn, serveBrowserSignIn } from "./browserSignIn";
 import { trustSystemCertificates } from "./certificates";
@@ -18,6 +18,7 @@ import { linkIn, readLink, registerLinks } from "./links";
 import { keepLog } from "./log";
 import { openPanelWindow } from "./panelWindow";
 import { pluginRecordFile } from "./pluginRecord";
+import { followSystemProxy } from "./proxy";
 import { serveProjects, type Dialogs, type ServedProjects } from "./projects";
 import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, isAppUrl, rendererFile } from "./routes";
 import { BOX_WIDTH, boxBounds, serveSaveBox, type SaveBox } from "./saveBox";
@@ -389,6 +390,8 @@ const askToMove = () =>
 function start(): void {
     if (leaveDiskImage({ app, platform: process.platform, executable: process.execPath, ask: askToMove })) return;
     trustSystemCertificates();
+    const proxy = followSystemProxy(API_URL, (url) => electronSession.defaultSession.resolveProxy(url));
+    powerMonitor.on("resume", () => void proxy.check());
     protocol.handle(APP_SCHEME, async (request) => {
         const file = rendererFile(request.url, RENDERER_DIR);
         const response = await net.fetch(pathToFileURL(file).toString());
