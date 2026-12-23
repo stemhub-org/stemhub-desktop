@@ -12,6 +12,7 @@ import { importPluginRecord, type ImportOptions } from "./pluginRecord";
 import { LocalProjects, WatchedFolders } from "./projects";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
 import { SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
+import { refuseGoingOn, refuseTaken } from "./projects/branches";
 import type { Session } from "./session";
 import type { RestoreThen } from "../shared/projects";
 import { openSignedInUsers, type SignedInUser, type SignedInUsers } from "./signedInUser";
@@ -64,8 +65,8 @@ export interface Core {
     /** Changes a version's message, sent or not. */
     setMessage(versionId: string, message: string | null): Promise<void>;
     /** Restores a version, and records what its project file holds: a save of it builds on this version.
-     * Without `then`, it goes on with its branch, unless the user wants no more versions of the project. */
-    restore(request: RestoreRequest & { then?: RestoreThen }, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
+     * Without `then`, it goes on with `branchId`, or else the version's, unless the user wants no more versions of the project. */
+    restore(request: RestoreRequest & { then?: RestoreThen; branchId?: string }, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
     /** Before the app quits: ends once the saves being copied are safe. */
     close(): Promise<void>;
 }
@@ -108,15 +109,15 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),
     });
     const names = versionNames(users.signedIn);
-    const restore: Core["restore"] = async ({ then, ...request }, { signal, onProgress } = {}) => {
+    const restore: Core["restore"] = async ({ then, branchId: wantedId, ...request }, { signal, onProgress } = {}) => {
         // Never goes on with the next user's session.
         const { account, api: own } = await users.signedIn();
         const [{ branch_id }, branches] = await Promise.all([own.getVersion(request.versionId), own.listBranches(request.projectId)]);
         // Or the saves that follow would go to another project's branch.
         if (!branches.some(({ id }) => id === branch_id)) throw new ApiError("refused", "This version isn't in this project.");
-        const isTaken = (wanted: string) => branches.some(({ name }) => name.toLowerCase() === wanted.toLowerCase());
-        if (then?.kind === "new_branch" && isTaken(then.name)) throw new ApiError("refused", `This project already has a branch called ${then.name}.`);
-        let branchId = branch_id;
+        if (then?.kind === "new_branch") refuseTaken(then.name, branches);
+        let branchId = (then?.kind === "continue" ? then.branchId : wantedId) ?? branch_id;
+        if (branchId !== branch_id) await refuseGoingOn(branchId, request.versionId, branches, own);
         const beforeEnd = async () => {
             if (then?.kind === "new_branch") branchId = (await own.createBranch(request.projectId, then.name, request.versionId)).id;
         };

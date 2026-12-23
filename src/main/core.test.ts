@@ -9,7 +9,7 @@ import { openCore, type Core } from "./core";
 import { Session } from "./session";
 import { WorkingCopies } from "./workingCopies";
 
-const ids = { user: randomUUID(), project: randomUUID(), branch: randomUUID(), version: randomUUID(), newBranch: randomUUID() };
+const ids = { user: randomUUID(), project: randomUUID(), branch: randomUUID(), version: randomUUID(), newBranch: randomUUID(), started: randomUUID() };
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const manifest = {
     manifest_version: 3,
@@ -41,6 +41,8 @@ const checks = vi.fn();
 const onCreateBranch = vi.fn();
 const onMe = vi.fn();
 const onProjects = vi.fn();
+/** The versions of the branch without any. */
+const onStarted = vi.fn((): unknown[] => []);
 const onAutoSaved = vi.fn();
 const onDescribed = vi.fn();
 const open = () =>
@@ -64,7 +66,11 @@ beforeEach(async () => {
             onCreateBranch(JSON.parse(body!));
             return Response.json({ id: ids.newBranch, project_id: ids.project, name: "drop ideas", created_at: "2026-12-22T10:00:00Z", start_version_id: ids.version, created_by: ids.user });
         }
-        if (path === `/projects/${ids.project}/branches/`) return Response.json([{ id: ids.branch, project_id: ids.project, name: "main", created_at: "2026-12-22T10:00:00Z", start_version_id: null, created_by: null }]);
+        if (path === `/projects/${ids.project}/branches/`) {
+            const main = { id: ids.branch, project_id: ids.project, name: "main", created_at: "2026-12-22T10:00:00Z", start_version_id: null, created_by: null };
+            return Response.json([main, { ...main, id: ids.started, name: "started", start_version_id: ids.version }]);
+        }
+        if (path.startsWith(`/branches/${ids.started}/versions`)) return Response.json(onStarted());
         if (path === `/projects/${OTHER}/branches/`) return Response.json([]);
         if (path === `/versions/${ids.version}`) return Response.json(version);
         if (path.endsWith(`/blobs/${EMPTY_SHA256}`)) return new Response("");
@@ -123,11 +129,17 @@ describe("the app core", () => {
         expect(onBranch).toMatchObject({ branch_id: ids.newBranch, version_id: ids.version });
         expect(onBranch).not.toHaveProperty("stopped");
         expect(onCreateBranch).toHaveBeenCalledExactlyOnceWith({ name: "drop ideas", start_version_id: ids.version });
-        const goingOn = await restore({ kind: "continue" });
+        const goingOn = await restore({ kind: "continue", branchId: ids.branch });
         expect(goingOn).toMatchObject({ branch_id: ids.branch });
         expect(goingOn).not.toHaveProperty("stopped");
+        // Without a version of its own, a branch goes on from the one it starts from.
+        expect(await restore({ kind: "continue", branchId: ids.started })).toMatchObject({ branch_id: ids.started, version_id: ids.version });
+        expect(core.workingCopies.find((await core.restore({ projectId: ids.project, versionId: ids.version, branchId: ids.started, parentFolder: join(root, "Restored") })).projectFile)).toMatchObject({ branch_id: ids.started, version_id: ids.version });
+        onStarted.mockReturnValueOnce([{ ...version, id: randomUUID(), branch_id: ids.started }]);
+        await expect(restore({ kind: "continue", branchId: ids.started })).rejects.toThrow("Someone saved on this branch meanwhile");
+        await expect(restore({ kind: "continue", branchId: ids.newBranch })).rejects.toThrow("isn't on this branch");
         await expect(restore({ kind: "new_branch", name: "MAIN" })).rejects.toThrow("This project already has a branch called MAIN.");
-        expect(readdirSync(join(root, "Restored")).toSorted()).toEqual(["Song", "Song (2)", "Song (3)"]);
+        expect(readdirSync(join(root, "Restored")).toSorted()).toEqual(["Song", "Song (2)", "Song (3)", "Song (4)", "Song (5)"]);
     });
 
     it("sends what waits as soon as the user signs in, and forgets a refused session", async () => {

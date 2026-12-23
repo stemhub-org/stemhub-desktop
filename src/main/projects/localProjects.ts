@@ -11,6 +11,7 @@ import { pathKey } from "../files/manifest";
 import type { QueuedSave, SaveQueue, Sent } from "../saves";
 import type { VersionNames } from "../versionNames";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
+import { startBranch } from "./branches";
 import { presenceOf, type Presence } from "./presence";
 import { projectCards, type Card } from "./projectCards";
 import { ProjectRestores, samplesWarning, type ProjectRestoresOptions } from "./projectRestores";
@@ -28,11 +29,11 @@ export interface Dialogs {
 
 export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "restore" | "applications"> {
     workingCopies: WorkingCopies;
-    queue: Pick<SaveQueue, "list" | "approve" | "retry" | "discard">;
+    queue: Pick<SaveQueue, "list" | "approve" | "retry" | "discard" | "moveToBranch">;
     autoSave: Pick<AutoSave, "list" | "answer" | "saved">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
-    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "listActivity" | "getVersion"> }>;
+    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch"> }>;
     knownAccount: () => string | null;
     setMessage: (versionId: string, message: string | null) => Promise<void>;
     /** Looks at the folders to follow again. */
@@ -135,6 +136,8 @@ export class LocalProjects {
                 return this.open(action.file, openPath);
             case "restore_version":
                 return this.restoreVersion(action, openPath);
+            case "new_branch":
+                return this.startBranch(action);
             case "choose_restore_folder": {
                 const account = this.account();
                 const folder = await dialogs.chooseFolder("restore");
@@ -181,6 +184,13 @@ export class LocalProjects {
         await openProject(known, openPath).catch((cause: unknown) => {
             throw new Refused(cause instanceof Error ? cause.message : String(cause), { cause });
         });
+    }
+
+    private async startBranch({ file, versionId, name }: Extract<ProjectAction, { type: "new_branch" }>): Promise<void> {
+        const { signedIn, queue } = this.options;
+        const { api } = await signedIn();
+        // Even when it ends badly, the branch may be there.
+        await startBranch({ copy: this.copyOf(file), versionId, name }, api, queue).finally(() => this.refresh());
     }
 
     /** What restoring a version would do, or why it can't be. */

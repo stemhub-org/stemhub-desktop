@@ -120,10 +120,19 @@ export interface LocalProjects {
 /** As long as StemHub keeps it. */
 export const MAX_BRANCH_NAME_LENGTH = 255;
 
+/** A pasted name can hold characters nobody sees: control ones, and those that change the direction of the text. */
+const UNSEEN = /[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
+
+/** The name typed for a branch, as it is kept. */
+export const branchNameFrom = (typed: string): string => typed.normalize("NFC").replace(UNSEEN, "").trim();
+
+/** Whether nobody could tell the two branches apart. */
+export const isSameBranchName = (one: string, other: string): boolean => branchNameFrom(one).toLowerCase() === branchNameFrom(other).toLowerCase();
+
 /** What the user does with a version once it is on this computer. */
 export type RestoreThen =
-    /** Goes on with the version's branch. */
-    | { kind: "continue" }
+    /** Goes on with this branch: the version's, or one that starts from it and has none of its own yet. */
+    | { kind: "continue"; branchId: string }
     | { kind: "new_branch"; name: string }
     /** No versions are made of it. */
     | { kind: "listen" };
@@ -152,6 +161,8 @@ export type ProjectAction =
     | { type: "open"; file: string }
     /** In a new folder of its own: no file of the user's is ever replaced. `isOpened`: in its DAW, once it is there. */
     | ({ type: "restore_version"; then: RestoreThen; isOpened: boolean } & RestoreRequested)
+    /** From the version this file holds. Its next saves go there; it stays where it is. */
+    | { type: "new_branch"; file: string; versionId: string; name: string }
     /** Asks in which folder the project's versions are to be restored. */
     | { type: "choose_restore_folder"; projectId: string }
     /** null: no message. */

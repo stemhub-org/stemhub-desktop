@@ -14,7 +14,7 @@ export interface ProjectRestoresOptions {
     workingCopies: Pick<WorkingCopies, "list">;
     folders: Pick<WatchedFolders, "paths">;
     signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listBranches" | "listVersions" | "getVersion"> }>;
-    restore: (request: RestoreRequest & { then?: RestoreThen }, options: Pick<RestoreOptions, "signal" | "onProgress">) => Promise<Restored>;
+    restore: (request: RestoreRequest & { then?: RestoreThen; branchId?: string }, options: Pick<RestoreOptions, "signal" | "onProgress">) => Promise<Restored>;
     /** The folders where programs are installed. */
     applications: readonly string[];
     /** The user's own folder. */
@@ -81,7 +81,7 @@ export class ProjectRestores {
     /** Brings back the project's last version. null: cancelled, or one is on its way already. */
     async restoreLatest(projectId: string): Promise<Restored | null> {
         if (this.going.has(projectId)) return null;
-        return this.bring(projectId, async ({ api, copies }) => ({ versionId: await lastVersion(projectId, copies.find((copy) => !copy.listen_only)?.branch_id, api), parentFolder: this.usualFolder(copies) }));
+        return this.bring(projectId, async ({ api, copies }) => ({ ...(await lastVersion(projectId, copies.find((copy) => !copy.listen_only)?.branch_id, api)), parentFolder: this.usualFolder(copies) }));
     }
 
     /** What the user has to know of a project they didn't see the plan of. Its card tells of the missing samples. */
@@ -91,7 +91,7 @@ export class ProjectRestores {
         return problems.length > 0 ? ["The project is restored.", ...problems].join(" ") : null;
     }
 
-    private async bring(projectId: string, choose: (known: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions">; copies: readonly WorkingCopy[] }) => Promise<Omit<RestoreRequest, "projectId" | "reuseFrom"> & { then?: RestoreThen }>): Promise<Restored | null> {
+    private async bring(projectId: string, choose: (known: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions">; copies: readonly WorkingCopy[] }) => Promise<Omit<RestoreRequest, "projectId" | "reuseFrom"> & { then?: RestoreThen; branchId?: string }>): Promise<Restored | null> {
         const { signedIn, restore, refresh, onChange } = this.options;
         const cancel = new AbortController();
         const tell = (done: number, total: number) => {
@@ -155,12 +155,13 @@ export function samplesWarning({ projectFile, missing, uncorrected, unread }: Re
         .join(" ");
 }
 
-async function lastVersion(projectId: string, branchId: string | undefined, api: Pick<ApiClient, "listBranches" | "listVersions">): Promise<string> {
+async function lastVersion(projectId: string, branchId: string | undefined, api: Pick<ApiClient, "listBranches" | "listVersions">): Promise<{ versionId: string; branchId: string }> {
     const branches = await api.listBranches(projectId);
     // The branch the user was on, if it is still there.
     const branch = branches.find(({ id }) => id === branchId) ?? mainOf(branches);
     const [latest] = branch ? await api.listVersions(branch.id, { limit: 1 }) : [];
     const versionId = latest?.id ?? branch?.start_version_id;
-    if (!versionId) throw new Refused("This project has no version yet.");
-    return versionId;
+    if (!branch || !versionId) throw new Refused("This project has no version yet.");
+    // Its saves go on this branch, even when it only has the version it starts from: that one is on another.
+    return { versionId, branchId: branch.id };
 }

@@ -58,6 +58,20 @@ export interface Selection {
     version: HistoryVersion | null;
 }
 
+/** The version a branch starts from. The website's type doesn't have it. */
+type Started = Branch & { start_version_id?: string | null };
+
+/** The one to go on with on this branch: its last, or the one it starts from while it has none. */
+export function lastOn(lanes: readonly HistoryLane[], { branch, versions }: HistoryLane): HistoryVersion | null {
+    if (!versions) return null;
+    const { start_version_id: start } = branch as Started;
+    return versions[0] ?? lanes.flatMap((lane) => lane.versions ?? []).find(({ entry }) => entry.version.id === start) ?? null;
+}
+
+/** Whether the version this branch starts from is on none of the project's branches: there is nothing to go on with. */
+export const isStartGone = (lanes: readonly HistoryLane[], lane: HistoryLane): boolean =>
+    lanes.every(({ versions }) => versions) && Boolean((lane.branch as Started).start_version_id) && lastOn(lanes, lane) === null;
+
 /** The version asked for, or else the last one of the branch asked for, or else of the usual one. */
 export function selectionOf(lanes: readonly HistoryLane[], asked: { versionId: string | null; branchId: string | null }, usualBranchId: string | null): Selection | null {
     for (const lane of lanes) {

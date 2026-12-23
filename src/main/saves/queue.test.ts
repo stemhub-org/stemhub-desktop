@@ -101,6 +101,25 @@ describe("SaveQueue", () => {
         expect(copies.find(file)).not.toHaveProperty("missing_samples");
     });
 
+    it("moves a file to a new branch, after the save going on", async () => {
+        const first = await save("one");
+        await allSent();
+        const branch = (await server.createBranch(PROJECT, "drop ideas", first)).id;
+        writeFileSync(file, "project two");
+        const saving = queue.save({ projectFile: file, message: "two" });
+        // It holds another version by then.
+        expect(await queue.moveToBranch(file, first, branch)).toBe(false);
+        const second = (await saving).save.version.version_id;
+        expect(copies.find(file)).toMatchObject({ branch_id: MAIN, version_id: second });
+        await allSent();
+        const next = (await server.createBranch(PROJECT, "louder", second)).id;
+        expect(await queue.moveToBranch(file, second, next)).toBe(true);
+        await save("three");
+        await allSent();
+        expect([MAIN, next].map(server.messagesOf)).toEqual([["one", "two"], ["three"]]);
+        expect(await queue.moveToBranch(join(root, "other.flp"), second, next)).toBe(false);
+    });
+
     it("leaves a file stopped when that is asked while it is copied", async () => {
         writeFileSync(file, "project one");
         const saving = queue.save({ projectFile: file, message: null, onProgress: () => void copies.update((copy) => ({ ...copy, stopped: true })) });

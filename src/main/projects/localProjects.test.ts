@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectAction } from "../../shared/projects";
 import { ApiError, networkError } from "../api/errors";
 import { RestoreError, type Restored } from "../restores";
-import type { QueuedSave, Sent } from "../saves";
+import type { QueuedSave, SaveQueue, Sent } from "../saves";
 import { fakeServer, MAIN, ME, PROJECT } from "../saves/testServer";
 import { WorkingCopies, type WorkingCopy } from "../workingCopies";
 import { LocalProjects, type LocalProjectsOptions } from "./localProjects";
@@ -21,7 +21,7 @@ let folders: WatchedFolders;
 let projects: LocalProjects;
 let account: string | null;
 let queued: QueuedSave[];
-const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => undefined) };
+const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => undefined), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>() };
 const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn() };
 const names = { knownNumber: vi.fn<(branch: string, version: string) => number | null>(), numberOf: vi.fn<() => Promise<number | null>>() };
 const restore = vi.fn<LocalProjectsOptions["restore"]>();
@@ -54,6 +54,10 @@ beforeEach(async () => {
     autoSave.list.mockReturnValue([]);
     names.knownNumber.mockReturnValue(7);
     openPath.mockResolvedValue("");
+    queue.moveToBranch.mockImplementation(async (file, _versionId, branch_id) => {
+        await copies.set({ ...copies.find(file)!, branch_id });
+        return true;
+    });
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-local-")));
     server = fakeServer();
     account = ME;
@@ -332,6 +336,49 @@ const manifest = (version: string | null = null) => ({ manifest_version: 3, daw:
 const install = () => mkdirSync(join(root, "Applications", "FL Studio 2024.app"), { recursive: true });
 const waitsForCancel: LocalProjectsOptions["restore"] = (_request, { signal } = {}) => new Promise((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)));
 
+describe("a new branch", () => {
+    const start = (file: string, versionId: string, name = "drop ideas") => act({ type: "new_branch", file, versionId, name });
+
+    it("starts from the version the file holds, and the file goes on there", async () => {
+        const version = server.push(MAIN);
+        write("Projects/Song.flp");
+        const file = await link("Projects/Song.flp");
+        expect(await start(file, version)).toBeNull();
+        expect(server.createBranch).toHaveBeenCalledExactlyOnceWith(PROJECT, "drop ideas", version);
+        const branch = [...server.branches].find(([, { name }]) => name === "drop ideas")![0];
+        expect(queue.moveToBranch).toHaveBeenCalledExactlyOnceWith(file, version, branch);
+        const shown = await projects.read();
+        expect(shown.files).toMatchObject([{ file, branchId: branch, versionId: version }]);
+        expect(shown.cards).toMatchObject([{ state: { kind: "up_to_date" } }]);
+    });
+
+    it("isn't made when it can't be, and says why", async () => {
+        const version = server.push(MAIN);
+        const file = await link("Projects/Song.flp");
+        expect(await start(file, randomUUID())).toMatch(/Song\.flp was saved since/);
+        expect(await start(file, version, "MAIN")).toBe("This project already has a branch called MAIN.");
+        queued = [{ save: { account: ME, version: { version_id: version } } } as QueuedSave];
+        expect(await start(file, version)).toMatch(/isn't on StemHub yet/);
+        queued = [];
+        for (const more of [{ stopped: true }, { listen_only: true }]) {
+            await link("Projects/Song.flp", more);
+            expect(await start(file, version)).toMatch(/saves no versions of Song\.flp/);
+        }
+        // What is left of a version the user discarded.
+        await link("Projects/Song.flp", { sha256: null });
+        expect(await start(file, version)).toMatch(/saved since/);
+        expect(await start(await link("Projects/Theirs.flp", { account: MAYA }), version)).toMatch(/doesn't know/);
+        expect(server.createBranch).not.toHaveBeenCalled();
+    });
+
+    it("tells when the file was saved while it was made", async () => {
+        const version = server.push(MAIN);
+        const file = await link("Projects/Song.flp");
+        queue.moveToBranch.mockResolvedValue(false);
+        expect(await start(file, version)).toMatch(/is made, but Song\.flp was saved meanwhile.*Switch to drop ideas/);
+    });
+});
+
 describe("restoring a version", () => {
     const chosen = (versionId: string, more: Partial<Extract<ProjectAction, { type: "restore_version" }>> = {}) => ({ type: "restore_version", projectId: PROJECT, versionId, number: 11, then: { kind: "listen" }, isOpened: true, ...more }) as const;
     const shownAs = (...parts: string[]) => (process.platform === "win32" ? join(...parts) : join("~", ...parts));
@@ -410,7 +457,7 @@ describe("restoring a version", () => {
         expect(names.knownNumber).toHaveBeenLastCalledWith(MAIN, version);
         restore.mockResolvedValue(answer("/Song.flp"));
         await act({ type: "restore", projectId: PROJECT });
-        expect(restore).toHaveBeenCalledWith(expect.objectContaining({ versionId: version }), expect.anything());
+        expect(restore).toHaveBeenCalledWith(expect.objectContaining({ versionId: version, branchId: branch.id }), expect.anything());
         // Deleted since.
         server.getVersion.mockRejectedValueOnce(new ApiError("refused", "Version not found", { status: 404 }));
         expect((await first()).state).toEqual({ kind: "empty" });
@@ -467,7 +514,7 @@ describe("restoring a project", () => {
         expect(await act({ type: "restore", projectId: PROJECT })).toBeNull();
         end();
         expect(await restoring).toBeNull();
-        expect(restore).toHaveBeenCalledExactlyOnceWith({ projectId: PROJECT, versionId: version, parentFolder: join(root, "Projects"), reuseFrom: [] }, expect.anything());
+        expect(restore).toHaveBeenCalledExactlyOnceWith({ projectId: PROJECT, versionId: version, branchId: MAIN, parentFolder: join(root, "Projects"), reuseFrom: [] }, expect.anything());
         expect(await projects.read()).toMatchObject({ elsewhere: [], cards: [{ state: { kind: "up_to_date" }, missingSamples: ["kick.wav", "snare.wav"] }] });
     });
 
@@ -493,7 +540,7 @@ describe("restoring a project", () => {
         const file = await link("Beats/Song/Song.flp", { branch_id: id });
         restore.mockResolvedValue(answer(file));
         await act({ type: "restore", projectId: PROJECT });
-        expect(restore.mock.calls[0]![0]).toEqual({ projectId: PROJECT, versionId: version, parentFolder: join(root, "Beats"), reuseFrom: [dirname(file)] });
+        expect(restore.mock.calls[0]![0]).toEqual({ projectId: PROJECT, versionId: version, branchId: id, parentFolder: join(root, "Beats"), reuseFrom: [dirname(file)] });
     });
 
     it("can be cancelled, and says why it failed", async () => {

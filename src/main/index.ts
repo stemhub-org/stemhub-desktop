@@ -155,7 +155,7 @@ const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
 /** undefined: the page it is on. */
 function pathOf(target: MenuTarget): string | undefined {
     if (target.page === "project") return `/local/projects/${target.projectId}`;
-    if (target.page === "restore") return `/local/projects/${target.projectId}?version=${target.versionId}&restore=1`;
+    if (target.page === "restore") return `/local/projects/${target.projectId}?version=${target.versionId}&restore=version`;
     return target.page === "settings" ? "/dashboard/settings" : undefined;
 }
 
