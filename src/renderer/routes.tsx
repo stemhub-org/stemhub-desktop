@@ -1,5 +1,5 @@
-// The web app's signed-in pages and sign-in pages, from frontend/app, on the
-// same paths as on the website.
+// The app's own pages, under /local, and the web app's signed-in pages and sign-in pages, from
+// frontend/app, on the same paths as on the website.
 import type { ReactNode } from "react";
 import { Navigate, Outlet, useLocation, type RouteObject } from "react-router";
 import AdminLayout from "@/app/admin/layout";
@@ -19,19 +19,25 @@ import PullRequestsPage from "@/app/projects/pull-requests/page";
 import RegisterPage from "@/app/register/page";
 import { QueryProvider } from "@/components/QueryProvider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { TermsGate } from "@/components/TermsGate";
 import { ToastProvider } from "@/components/ToastProvider";
+import { WindowFrame } from "./frame/WindowFrame";
+import { LocalHome } from "./local/LocalHome";
+import { HOMES } from "./modes";
 import { WebOnlyPage } from "./WebOnlyPage";
 
 /** The pages only the website has; they open in the browser. */
 export const WEB_ONLY_PATHS = ["/beta", "/terms", "/privacy", "/auth/callback"];
 
-/** What the web's root layout (app/layout.tsx) puts around every page. */
+/** What the web's root layout (app/layout.tsx) puts around every page, and the app's window. */
 function Root() {
     return (
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
             <QueryProvider>
                 <ToastProvider>
-                    <Outlet />
+                    <WindowFrame>
+                        <Outlet />
+                    </WindowFrame>
                 </ToastProvider>
             </QueryProvider>
         </ThemeProvider>
@@ -55,6 +61,7 @@ function MovedTo({ pathname }: { pathname: string }) {
     return <Navigate to={pathname + search} replace />;
 }
 
+const Local = withLayout(TermsGate);
 const Dashboard = withLayout(DashboardLayout);
 const Projects = withLayout(ProjectsLayout);
 const Admin = withLayout(AdminLayout);
@@ -63,8 +70,9 @@ export const routes: RouteObject[] = [
     {
         element: <Root />,
         children: [
-            // the website's home is the landing page; the app opens on the dashboard
-            { path: "/", element: <Navigate to="/dashboard" replace /> },
+            // the website's home is the landing page; the app opens on this computer's projects
+            { path: "/", element: <Navigate to={HOMES.local} replace /> },
+            { path: HOMES.local, element: <Local />, children: [{ index: true, element: <LocalHome /> }] },
             { path: "/login", element: <LoginPage /> },
             { path: "/register", element: <RegisterPage /> },
             {
@@ -98,7 +106,7 @@ export const routes: RouteObject[] = [
                 ],
             },
             ...WEB_ONLY_PATHS.map((path) => ({ path, element: <WebOnlyPage /> })),
-            { path: "*", element: <Navigate to="/dashboard" replace /> },
+            { path: "*", element: <Navigate to={HOMES.local} replace /> },
         ],
     },
 ];

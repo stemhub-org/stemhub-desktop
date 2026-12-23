@@ -10,10 +10,10 @@ import { StatusLed } from "@/components/ui/StatusLed";
 import { describeActivity } from "@/lib/activityText";
 import { formatTimeAgo } from "@/lib/time";
 import type { LastSave, MenuState } from "../../shared/menu";
+import { timeOf } from "../timeOf";
 import { useReportedHeight } from "../useReportedHeight";
 import { useMenuState } from "./useMenuState";
 
-const timeOf = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const nameOf = ({ number }: LastSave) => (number === null ? "this version" : `v${number}`);
 
 export function Menu() {

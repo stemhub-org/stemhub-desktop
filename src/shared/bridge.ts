@@ -7,12 +7,32 @@ export const SESSION_CHANNELS = {
     changed: "session:changed",
 } as const;
 
+export const FRAME_CHANNELS = {
+    readAutoSave: "frame:auto-save",
+    autoSaveChanged: "frame:auto-save-changed",
+    theme: "frame:theme",
+} as const;
+
+export interface AutoSaveStatus {
+    /** In milliseconds, or null: no version is made until then. */
+    pausedUntil: number | null;
+}
+
 /** The app core asks the window for one of its pages. */
 export const OPEN_PAGE_CHANNEL = "page:open";
 
 export interface StemhubBridge {
     /** The menu leads to a page: the listener shows it, without loading the app again. */
     onOpenPage(listener: (path: string) => void): void;
+    /** For the window's title bar. */
+    frame: {
+        /** null while it isn't known. */
+        autoSave(): Promise<AutoSaveStatus | null>;
+        /** Gives what stops listening. */
+        onAutoSave(listener: (status: AutoSaveStatus | null) => void): () => void;
+        /** The page's theme: the system draws the window's buttons in it. */
+        showTheme(isDark: boolean): void;
+    };
     session: {
         /** The signed-in user's access token, or null while signed out. */
         token(): string | null;

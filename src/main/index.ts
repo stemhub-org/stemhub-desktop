@@ -4,7 +4,7 @@ import { app, BrowserWindow, ipcMain, net, powerMonitor, protocol, safeStorage, 
 import { trustSystemCertificates } from "./certificates";
 import { API_URL, SITE_URL } from "./config";
 import { openCore, type Core } from "./core";
-import { OPEN_PAGE_CHANNEL } from "../shared/bridge";
+import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
 import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { openPanelWindow } from "./panelWindow";
@@ -13,6 +13,7 @@ import { APP_ORIGIN, APP_SCHEME, browserUrl, CONTENT_SECURITY_POLICY, isAppUrl, 
 import { BOX_WIDTH, boxBounds, serveSaveBox, type SaveBox } from "./saveBox";
 import { Session } from "./session";
 import { serveSession } from "./sessionIpc";
+import { BUTTONS_HEIGHT, frameOptions, serveWindowFrame, type WindowFrame } from "./windowFrame";
 
 // Set by electron-vite while developing: the renderer comes from its dev server.
 // Never read once installed: that page is given the session.
@@ -37,14 +38,14 @@ let mainWindow: BrowserWindow | null = null;
 /** Kept here: it would go away once nothing holds it. */
 let icon: Tray | null = null;
 
-function createWindow(path = "/dashboard"): void {
+function createWindow(path = "/"): void {
     const window = new BrowserWindow({
         width: 1280,
         height: 820,
         minWidth: 960,
         minHeight: 640,
         title: "StemHub",
-        backgroundColor: "#0A0A0A",
+        ...frameOptions(process.platform),
         show: false,
         autoHideMenuBar: true,
         webPreferences: {
@@ -104,6 +105,21 @@ function openSession(): Session {
     return session;
 }
 
+/** The window's own title bar. */
+function openFrame(autoSave: () => AutoSaveStatus | null): WindowFrame {
+    return serveWindowFrame({
+        ipc: ipcMain,
+        appOrigin: PAGES_ORIGIN,
+        send: (channel, ...args) => mainWindow?.webContents.send(channel, ...args),
+        paint: (colors) => {
+            mainWindow?.setBackgroundColor(colors.color);
+            // macOS draws its buttons itself.
+            if (process.platform !== "darwin") mainWindow?.setTitleBarOverlay({ ...colors, height: BUTTONS_HEIGHT });
+        },
+        autoSave,
+    });
+}
+
 const preloadOf = (page: string) => join(__dirname, `../preload/${page}.js`);
 
 /** undefined: the page it is on. */
@@ -147,6 +163,8 @@ function startCore(session: Session): void {
     let box: SaveBox | null = null;
     let menu: Menu | null = null;
     let lastSave: LastSaveKeeper | null = null;
+    let autoSave: Core["autoSave"] | null = null;
+    const frame = openFrame(() => autoSave && { pausedUntil: autoSave.pausedUntil });
     // Even if the rest fails to start: with no window open, it is the only way to the app.
     const shown = createIcon({ folder: PICTURES_DIR, onClick: () => (menu ? menu.toggle() : showWindow()), openApp: () => showWindow(), quit: () => app.quit() });
     icon = shown;
@@ -158,7 +176,10 @@ function startCore(session: Session): void {
         documents: app.getPath("documents"),
         pluginRecord: pluginRecordFile(process.platform, app.getPath("appData"), process.env),
         sharedFolders: [app.getPath("desktop"), app.getPath("downloads"), app.getPath("music")],
-        onChange: () => menu?.refresh(),
+        onChange: () => {
+            menu?.refresh();
+            frame.refresh();
+        },
         onAutoSaved: (saved) => {
             lastSave?.saved(saved);
             box?.saved(saved);
@@ -171,6 +192,8 @@ function startCore(session: Session): void {
     opening
         .then((core) => {
             powerMonitor.on("resume", core.wake);
+            autoSave = core.autoSave;
+            frame.refresh();
             const last = keepLastSave(core.nameOf, () => menu?.refresh());
             lastSave = last;
             const setMessage: Core["setMessage"] = async (versionId, message) => {

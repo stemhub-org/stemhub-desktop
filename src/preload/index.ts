@@ -1,6 +1,6 @@
 // The only door between the app's pages and the app core.
 import { contextBridge, ipcRenderer } from "electron";
-import { OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type StemhubBridge } from "../shared/bridge";
+import { FRAME_CHANNELS, OPEN_PAGE_CHANNEL, SESSION_CHANNELS, type AutoSaveStatus, type StemhubBridge } from "../shared/bridge";
 
 // Read once, before the page runs: the web app's code needs the token at once.
 let token = ipcRenderer.sendSync(SESSION_CHANNELS.read) as string | null;
@@ -10,6 +10,15 @@ ipcRenderer.on(SESSION_CHANNELS.changed, (_event, next: string | null) => {
 
 const bridge: StemhubBridge = {
     onOpenPage: (listener) => void ipcRenderer.on(OPEN_PAGE_CHANNEL, (_event, path: string) => listener(path)),
+    frame: {
+        autoSave: () => ipcRenderer.invoke(FRAME_CHANNELS.readAutoSave) as Promise<AutoSaveStatus | null>,
+        onAutoSave(listener) {
+            const forward = (_event: unknown, status: AutoSaveStatus | null) => listener(status);
+            ipcRenderer.on(FRAME_CHANNELS.autoSaveChanged, forward);
+            return () => ipcRenderer.off(FRAME_CHANNELS.autoSaveChanged, forward);
+        },
+        showTheme: (isDark) => ipcRenderer.send(FRAME_CHANNELS.theme, isDark),
+    },
     session: {
         token: () => token,
         save: (next, remember) => {

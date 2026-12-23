@@ -16,6 +16,7 @@ describe("routes", () => {
         expect(new Set(paths(routes))).toEqual(
             new Set([
                 "/",
+                "/local",
                 "/login",
                 "/register",
                 "/dashboard",
@@ -30,10 +31,19 @@ describe("routes", () => {
                 "/admin",
                 "/admin/users",
                 ...WEB_ONLY_PATHS,
-                // anything else: back to the dashboard
+                // anything else: back to the app's home
                 "/*",
             ]),
         );
+    });
+});
+
+describe("the app's home", () => {
+    it("is the projects on this computer, also for an unknown address", () => {
+        const [{ children = [] }] = routes;
+        const leadsTo = (path: string) => (children.find((route) => route.path === path)?.element as { props: { to?: string } }).props.to;
+        expect(leadsTo("/")).toBe("/local");
+        expect(leadsTo("*")).toBe("/local");
     });
 });
 

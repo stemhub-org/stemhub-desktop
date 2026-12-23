@@ -15,7 +15,7 @@ npm run dev
 
 Already cloned without the submodule? `git submodule update --init`. `npm ci` also downloads Electron itself.
 
-The app opens on the dashboard, or on the login page when you are signed out.
+The app opens on Local mode, or on the login page when you are signed out.
 
 | Command | What it does |
 |---------|--------------|
@@ -48,7 +48,7 @@ git add stemhub && git commit
 Push the Stemhub commit first: nobody else could get it otherwise.
 
 - **Next.js is not in the app.** `next/link` and `next/navigation` are replaced by adapters on React Router (`src/renderer/next/`), so `Link`, `useRouter`, `usePathname` and `useSearchParams` work as in Next.js.
-- **Same paths as the website.** `src/renderer/routes.tsx` puts each page and its layout on its web path (`/dashboard`, `/projects?id=…`). The landing redirects to the dashboard; beta, terms and privacy open in the browser.
+- **Same paths as the website.** `src/renderer/routes.tsx` puts each page and its layout on its web path (`/dashboard`, `/projects?id=…`). The landing redirects to `/local`, where the app opens; beta, terms and privacy open in the browser.
 - **One copy of each dependency.** The web app's files take their dependencies from this repository (`rendererDedupe`), so add a dependency the pages use here too.
 - **The web's styles.** `src/renderer/styles.css` imports `stemhub/frontend/app/globals.css` and declares the fonts the web loads with `next/font`.
 - **What differs.** A page can check `IS_DESKTOP` (`stemhub/frontend/lib/platform.ts`). Only the sign-in pages do, to hide Google sign-in, which needs the browser.
@@ -58,6 +58,7 @@ Push the Stemhub commit first: nobody else could get it otherwise.
 The main process (`src/main/`) does the work, with or without a window open. The pages only reach it through `window.stemhub` (`src/shared/bridge.ts`), the corner box through `window.saveBox` (`src/shared/saveBox.ts`) and the menu through `window.menu` (`src/shared/menu.ts`), all exposed by `src/preload/`.
 
 - **`index.ts`** opens the window. Closing it leaves the app in the menu bar (macOS) or the notification area (Windows): only "Quit" ends it. Once built, the app is served from `app://stemhub` (`routes.ts`), which the backend allows (CORS, `stemhub/backend/src/stemhub/main.py`), with a content security policy. Links that open a new window or leave the app open in the browser; file: and javascript: links open nothing.
+- **`windowFrame.ts`** is the window's side of its own title bar, in `src/renderer/frame/`: the system only draws the window's buttons over it. The bar moves the window, says what auto-save does and switches between the app's two modes: Local (`/local`, the projects on this computer, where the app opens) and Web (the website's pages, on their own paths). `frame.css` makes the website's pages, unchanged, fit under the bar.
 - **`session.ts`** keeps the access token, for the pages and the core alike. The web app's `lib/authToken.ts` is replaced by `src/renderer/authToken.ts`, so signing in or out on the web's pages does it for the whole app. "Remember me" writes the token to the user's app data, encrypted by the system (Keychain, DPAPI).
 - **One app at a time**: opening it again shows the window it already has.
 - **`api/`** is the StemHub API as the core uses it: `client.ts` has one typed function per call, `schemas.ts` checks the answers, and `errors.ts` says what went wrong and whether trying again may help. It never retries by itself.
