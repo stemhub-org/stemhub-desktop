@@ -83,12 +83,14 @@ interface Item extends QueuedSave {
     retryAt: number;
     /** Even the branch made for it was refused. */
     isBranchRefused: boolean;
+    /** The server was asked to create it, and didn't refuse. */
+    mayExist: boolean;
 }
 
 const idOf = (save: Save) => save.version.version_id;
 /** Signed out: the next sign-in wakes the queue. */
 const canRetry = (error: unknown): boolean => error instanceof ApiError && (error.retryable || error.kind === "signed_out");
-const toItem = (save: Save): Item => ({ save, state: save.approved ? "waiting" : "needs_approval", problem: null, progress: null, failures: 0, retryAt: 0, isBranchRefused: false });
+const toItem = (save: Save): Item => ({ save, state: save.approved ? "waiting" : "needs_approval", problem: null, progress: null, failures: 0, retryAt: 0, isBranchRefused: false, mayExist: false });
 
 export class SaveQueue {
     /** Oldest first. */
@@ -230,8 +232,9 @@ export class SaveQueue {
         this.nudge();
     }
 
-    /** Forgets a save that isn't sent. The user's project isn't touched. */
-    async discard(versionId: string): Promise<void> {
+    /** Forgets a save that isn't sent. The user's project isn't touched. false: too late, the server may have it. */
+    async discard(versionId: string): Promise<boolean> {
+        if (this.find(versionId)?.mayExist) return false;
         this.discarding.add(versionId);
         try {
             if (this.current?.id === versionId) {
@@ -239,17 +242,17 @@ export class SaveQueue {
                 // Not in turn: the send may be waiting for its own.
                 await this.current.ended;
             }
-            await this.inTurn(() => this.forget(versionId));
+            return await this.inTurn(() => this.forget(versionId));
         } finally {
             this.discarding.delete(versionId);
             this.nudge();
         }
     }
 
-    private async forget(versionId: string): Promise<void> {
+    private async forget(versionId: string): Promise<boolean> {
         const item = this.find(versionId);
         // It was sent just before.
-        if (!item) return;
+        if (!item) return false;
         const { store, workingCopies } = this.options;
         const { parent_version_id, expected_head_version_id } = item.save.version;
         await workingCopies.update((copy) => (copy.version_id === versionId ? { ...copy, version_id: parent_version_id, sha256: null } : copy));
@@ -261,6 +264,7 @@ export class SaveQueue {
             await store.remove(versionId);
             this.items = this.items.filter(({ save }) => idOf(save) !== versionId);
         });
+        return true;
     }
 
     /** Stops sending, when the app quits. What is left is sent at the next start. */
@@ -336,12 +340,14 @@ export class SaveQueue {
         signal.throwIfAborted();
         try {
             const onProgress = (done: number, total: number) => this.change(id, { progress: { done, total } });
-            const version = await this.finish(await sendSave(save, { api, store, signal, onProgress }), api);
+            const onCreating = () => this.change(id, { mayExist: true });
+            const version = await this.finish(await sendSave(save, { api, store, signal, onProgress, onCreating }), api);
             this.notify();
             onSent?.({ save, version });
         } catch (error) {
             // Once: a second refusal has another reason.
             if (!(error instanceof BranchRefused) || save.own_branch?.id) throw error;
+            this.change(id, { mayExist: false });
             await this.moveToOwnBranch(save, api);
             this.change(id, { state: "waiting", progress: null, failures: 0 });
         }
@@ -382,7 +388,7 @@ export class SaveQueue {
         const isKnown = error instanceof ApiError || error instanceof SaveError || error instanceof BranchRefused;
         const problem = isKnown ? error.message : "Something went wrong while sending this save.";
         if (!isKnown) console.error("Couldn't send a save:", error);
-        if (!canRetry(error)) return { state: "failed", problem, progress: null, failures, isBranchRefused: error instanceof BranchRefused };
+        if (!canRetry(error)) return { state: "failed", problem, progress: null, failures, isBranchRefused: error instanceof BranchRefused, mayExist: false };
         const { retryDelays = RETRY_DELAYS_MS } = this.options;
         const delay = retryDelays[Math.min(failures, retryDelays.length) - 1] ?? 0;
         return { state: "waiting", problem, progress: null, failures, retryAt: Date.now() + delay };

@@ -80,8 +80,8 @@ describe("a project's state", () => {
         const mine = [copy({ version_id: "v3" })];
         const [card] = cardsOf({ copies: mine, queued: [queued({ problem: "Offline." }, { unsaved: [{ name: "kick.wav", reason: "missing" }] })] });
         expect(card).toMatchObject({ state: { kind: "waiting", problem: "Offline." }, version: { id: "v3", savedAt: "2026-12-23T11:00:00Z" }, missingSamples: ["kick.wav"] });
-        expect(states({ copies: mine, queued: [queued({ state: "sending" })] })).toEqual([{ kind: "sending", done: 0, total: 0 }]);
-        expect(states({ copies: mine, queued: [queued({}), queued({ state: "sending", progress: { done: 2, total: 5 } })] })).toEqual([{ kind: "sending", done: 2, total: 5 }]);
+        expect(states({ copies: mine, queued: [queued({ state: "sending" })] })).toEqual([{ kind: "sending", versionId: "v3", done: 0, total: 0 }]);
+        expect(states({ copies: mine, queued: [queued({}), queued({ state: "sending", progress: { done: 2, total: 5 } })] })).toEqual([{ kind: "sending", versionId: "v3", done: 2, total: 5 }]);
         expect(states({ copies: mine, queued: [queued({}), queued({ state: "failed", problem: "Too big." })] })).toEqual([{ kind: "refused", versionId: "v3", problem: "Too big." }]);
         const outside = [{ path: "Samples/Collected/kick.wav", source: "/Packs/kick.wav" }];
         expect(states({ copies: mine, queued: [queued({ state: "needs_approval" }, { outside })] })).toEqual([{ kind: "needs_approval", versionId: "v3", samples: [{ name: "kick.wav", source: "/Packs/kick.wav" }] }]);

@@ -85,7 +85,7 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
         case "not_saved":
             return alert("Save not versioned", { text: state.problem });
         case "sending":
-            return plain("syncing", PROGRESS("Uploading", state.done, state.total));
+            return plain("syncing", PROGRESS("Uploading", state.done, state.total), { buttons: [discard(state.versionId, "Discard it")] });
         case "waiting":
             return plain("syncing", "Not on StemHub yet", { text: state.problem });
         case "stopped":

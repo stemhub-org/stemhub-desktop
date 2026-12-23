@@ -313,11 +313,40 @@ describe("SaveQueue", () => {
         const second = await save("two");
         const third = await save("three");
         await vi.waitFor(() => expect(server.uploadFile).toHaveBeenCalledTimes(2));
-        await queue.discard(second);
+        expect(await queue.discard(second)).toBe(true);
         await allSent();
         expect(server.versions.get(third)).toMatchObject({ parent_version_id: first, message: "three" });
-        await queue.discard(third);
+        expect(await queue.discard(third)).toBe(false);
         expect(server.messagesOf(MAIN)).toEqual(["one", "three"]);
+    });
+
+    it("doesn't forget a save the server may have, whether it answered or not", async () => {
+        let answer: () => void = () => undefined;
+        const create = server.createVersion.getMockImplementation()!;
+        server.createVersion.mockImplementationOnce(async (...version) => {
+            await create(...version);
+            await new Promise<void>((resolve) => (answer = resolve));
+            throw networkError("cut");
+        });
+        const first = await save("one");
+        await vi.waitFor(() => expect(server.versions.has(first)).toBe(true));
+        expect(await queue.discard(first)).toBe(false);
+        offline();
+        answer();
+        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/reach/));
+        expect(await queue.discard(first)).toBe(false);
+        expect(copies.find(file)).toMatchObject({ version_id: first });
+        online();
+        await allSent();
+        expect(server.messagesOf(MAIN)).toEqual(["one"]);
+    });
+
+    it("forgets a save the server refused", async () => {
+        server.createVersion.mockRejectedValueOnce(new ApiError("refused", "Too big", { status: 413 }));
+        const first = await save("one");
+        await vi.waitFor(() => expect(states()).toEqual([["one", "failed"]]));
+        expect(await queue.discard(first)).toBe(true);
+        expect(queue.list()).toEqual([]);
     });
 
     it("never sends a save being forgotten, even waiting for its turn", async () => {

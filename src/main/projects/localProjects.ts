@@ -199,11 +199,13 @@ export class LocalProjects {
                 return this.newProject(action.file, action.unsent);
             case "approve":
             case "retry":
+                if (this.isMine(action.versionId)) await queue[action.type](action.versionId);
+                return;
             case "discard":
-                if (!this.isMine(action.versionId)) return;
-                await queue[action.type](action.versionId);
+                if (this.isTheirs(action.versionId)) return;
+                if (!(await queue.discard(action.versionId))) throw new Refused("It's too late to discard this version: it may already be on StemHub.");
                 // The file goes back to the version before: how that one compares may not be known.
-                if (action.type === "discard") void this.refresh();
+                void this.refresh();
                 return;
             case "answer":
                 return autoSave.answer(action.file, action.projectId);

@@ -143,7 +143,7 @@ function unsentOf(copies: readonly WorkingCopy[], known: Known): ProjectState | 
     if (problem) return { kind: "not_saved", problem };
     const queued = known.queued.filter(({ save }) => save.project_id === copies[0]!.project_id);
     const sending = queued.find(({ state }) => state === "sending");
-    if (sending) return { kind: "sending", ...(sending.progress ?? { done: 0, total: 0 }) };
+    if (sending) return { kind: "sending", versionId: sending.save.version.version_id, ...(sending.progress ?? { done: 0, total: 0 }) };
     if (queued.length === 0 && pending.length === 0) return null;
     return { kind: "waiting", problem: queued.find((one) => one.problem !== null)?.problem ?? null };
 }

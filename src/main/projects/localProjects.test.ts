@@ -21,7 +21,7 @@ let folders: WatchedFolders;
 let projects: LocalProjects;
 let account: string | null;
 let queued: QueuedSave[];
-const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => undefined), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>(), moveToProject: vi.fn<SaveQueue["moveToProject"]>(), save: vi.fn<SaveQueue["save"]>() };
+const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => true), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>(), moveToProject: vi.fn<SaveQueue["moveToProject"]>(), save: vi.fn<SaveQueue["save"]>() };
 const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn(), send: vi.fn(async () => undefined), dismiss: vi.fn(), isOthers: vi.fn<(file: string) => boolean>(() => false), dropGone: vi.fn(async () => undefined) };
 const names = { knownNumber: vi.fn<(branch: string, version: string) => number | null>(), numberOf: vi.fn<() => Promise<number | null>>() };
 const restore = vi.fn<LocalProjectsOptions["restore"]>();
@@ -243,6 +243,11 @@ describe("what the user can do", () => {
             await act({ type, versionId: mine });
             expect(queue[type]).toHaveBeenCalledExactlyOnceWith(mine);
         }
+        // Sent while they were deciding.
+        queue.discard.mockResolvedValue(false);
+        expect(await act({ type: "discard", versionId: mine })).toMatch(/too late.*may already be on StemHub/);
+        queued = [];
+        expect(await act({ type: "discard", versionId: mine })).toMatch(/too late/);
         await act({ type: "answer", file: "/a.flp", projectId: null });
         expect(autoSave.answer).toHaveBeenCalledExactlyOnceWith("/a.flp", null);
     });

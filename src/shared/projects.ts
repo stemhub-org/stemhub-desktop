@@ -37,7 +37,7 @@ export type ProjectState =
     | { kind: "refused"; versionId: string; problem: string }
     | { kind: "needs_approval"; versionId: string; samples: readonly { name: string; source: string }[] }
     | { kind: "not_saved"; problem: string }
-    | { kind: "sending"; done: number; total: number }
+    | { kind: "sending"; versionId: string; done: number; total: number }
     | { kind: "waiting"; problem: string | null }
     | { kind: "newer"; author: string | null; isMine: boolean }
     | { kind: "gone"; unsent: number }

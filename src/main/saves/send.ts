@@ -13,6 +13,8 @@ export interface SendOptions {
     signal?: AbortSignal;
     /** How many of the files the server didn't have are uploaded. */
     onProgress?: (done: number, total: number) => void;
+    /** From now on the server may have the version, whatever it answers. */
+    onCreating?: () => void;
 }
 
 /** Uploads what is missing, then creates the version. The save stays in the store: whoever sends it
@@ -22,6 +24,7 @@ export async function sendSave(save: Save, options: SendOptions): Promise<Versio
     const files = [...new Set(filesOf(save.version.manifest).map(({ sha256 }) => sha256))];
     await upload(await api.checkMissing(save.project_id, files, signal), save, options);
     signal?.throwIfAborted();
+    options.onCreating?.();
     return createVersion(save, options);
 }
 

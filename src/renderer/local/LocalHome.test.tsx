@@ -144,7 +144,7 @@ describe("a project's card", () => {
         ["Version not sent", { kind: "refused", versionId: "v", problem: "Too big." }, ["Try again", "Discard it"]],
         ["Upload these samples too?", { kind: "needs_approval", versionId: "v", samples: [] }, ["Upload them", "Discard this version"]],
         ["Save not versioned", { kind: "not_saved", problem: "The disk is full." }, []],
-        ["Uploading 2 of 5", { kind: "sending", done: 2, total: 5 }, []],
+        ["Uploading 2 of 5", { kind: "sending", versionId: "v", done: 2, total: 5 }, ["Discard it"]],
         ["Not on StemHub yet", { kind: "waiting", problem: null }, []],
         ["Versioning stopped", { kind: "stopped" }, ["Start again"]],
         ["Restored copy", { kind: "restored_copy" }, [FL]],
