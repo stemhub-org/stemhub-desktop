@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openCore, type Core } from "./core";
 import { Session } from "./session";
@@ -39,8 +39,9 @@ const requests = vi.fn();
 const checks = vi.fn();
 const onMe = vi.fn();
 const onProjects = vi.fn();
+const onProjectSaved = vi.fn();
 const open = () =>
-    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), pluginRecord: join(root, "plugin.json"), importRetryMs: 5, sharedFolders: [join(root, "Desktop")] });
+    openCore({ session, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onProjectSaved, sharedFolders: [join(root, "Desktop")] });
 
 beforeEach(async () => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "stemhub-core-")));
@@ -64,7 +65,7 @@ beforeEach(async () => {
 afterEach(async () => {
     await core.close();
     vi.unstubAllGlobals();
-    for (const mock of [requests, checks, onMe, onProjects]) mock.mockReset();
+    for (const mock of [requests, checks, onMe, onProjects, onProjectSaved]) mock.mockReset();
     rmSync(root, { recursive: true, force: true });
 });
 
@@ -146,4 +147,16 @@ describe("the app core", () => {
         await vi.waitFor(() => expect(core.workingCopies.find(file)).toMatchObject({ version_id: ids.version, sha256: null }));
         logged.mockRestore();
     });
+
+    it("notices the saves in the DAWs' folders, and in those of the projects it knows", async () => {
+        const usual = join(root, "Documents", "Image-Line", "FL Studio", "Projects");
+        mkdirSync(usual, { recursive: true });
+        await core.close();
+        core = await open();
+        session.save("good", { remember: false });
+        const { projectFile } = await core.restore({ projectId: ids.project, versionId: ids.version, parentFolder: join(root, "Restored") });
+        writeFileSync(join(dirname(projectFile), "Song.flp"), "elsewhere");
+        writeFileSync(join(usual, "New.flp"), "new");
+        await vi.waitFor(() => expect(onProjectSaved.mock.calls.map(([file]) => basename(file)).toSorted()).toEqual(["New.flp", "Song.flp"]), 15_000);
+    }, 20_000);
 });

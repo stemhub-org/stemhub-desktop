@@ -1,14 +1,16 @@
 // The app core's versions: what the pages will use to save and restore. It goes
 // on with no window open. index.ts plugs it into Electron.
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApiClient, type ApiClient } from "./api/client";
 import { ApiError, signedOutError } from "./api/errors";
+import { DAWS } from "./daws";
 import { isInUse } from "./files/disk";
 import { importPluginRecord, type ImportOptions } from "./pluginRecord";
 import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
 import { SaveQueue, SaveStore, type QueueOptions } from "./saves";
 import type { Session } from "./session";
+import { ProjectWatcher, type WatcherOptions } from "./watch";
 import { WorkingCopies } from "./workingCopies";
 
 const IMPORT_RETRY_MS = 60_000;
@@ -26,6 +28,8 @@ export interface CoreOptions {
     sharedFolders: readonly string[];
     /** How long to wait before trying the import of the plugin's record again. */
     importRetryMs?: number;
+    /** A DAW saved a project, known or not. Without it, no folder is watched. */
+    onProjectSaved?: WatcherOptions["onSaved"];
     onChange?: QueueOptions["onChange"];
     onSent?: QueueOptions["onSent"];
 }
@@ -49,6 +53,11 @@ export async function openCore(options: CoreOptions): Promise<Core> {
     const workingCopies = await WorkingCopies.open(join(options.appData, "working-copies.json"));
     const store = new SaveStore(join(options.appData, "saves"));
     const queue = await SaveQueue.open({ store, workingCopies, ...users, documents, sharedFolders, onChange, onSent });
+    const watcher = options.onProjectSaved && new ProjectWatcher({
+        trees: () => DAWS.flatMap((daw) => daw.defaultFolders(documents)),
+        folders: () => workingCopies.list().map(({ file }) => dirname(file)),
+        onSaved: options.onProjectSaved,
+    });
     const plugin = importer({ record: options.pluginRecord, workingCopies, signedIn: users.signedIn }, options.importRetryMs ?? IMPORT_RETRY_MS);
     plugin.start();
     session.onChange(() => {
@@ -62,6 +71,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         workingCopies,
         close() {
             plugin.stop();
+            watcher?.close();
             return queue.close();
         },
         async restore(request, { signal, onProgress } = {}) {
@@ -77,6 +87,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
                 sha256: restored.projectSha256,
                 approved_outside: [],
             });
+            void watcher?.check();
             return restored;
         },
     };
