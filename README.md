@@ -35,6 +35,8 @@ Settings, written into the app when it is built (or started with `npm run dev`):
 
 ## How the pages are shared with the web
 
+GitHub checks a pull request on Windows only: it is often short of Macs. Before opening one, run `npm run typecheck`, `npm run test:coverage` and `npm run build` on a Mac. GitHub does it on both once merged into `dev` or `main`.
+
 The app does not copy the web app's pages. The [Stemhub](https://github.com/stemhub-org/Stemhub) repository is a submodule in `stemhub/`, and the renderer imports the pages from `stemhub/frontend/app` with the frontend's `@/` alias (`renderer.config.ts`). A fix to a page shows up on the website and, once the submodule is updated, in the app. The tests read the save format's examples from it too (`stemhub/backend/contracts/`).
 
 To follow Stemhub:
@@ -91,7 +93,7 @@ The main process (`src/main/`) does the work, with or without a window open. The
 
 `npm run package` makes `StemHub-<version>.dmg` on macOS (Intel and Apple silicon) and `StemHub-Setup-<version>.exe` on Windows, as set in `electron-builder.config.ts`. Each system makes its own. It needs `STEMHUB_API_URL`, and refuses an address without https, except `http://localhost:…` to try an installer.
 
-The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A pull request that changes how they are made tries them too, without keeping them. In the repository's settings (Secrets and variables > Actions):
+The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A pull request that changes how they are made tries the Windows one too, without keeping it. In the repository's settings (Secrets and variables > Actions):
 
 | Name | | |
 |------|---|---|
