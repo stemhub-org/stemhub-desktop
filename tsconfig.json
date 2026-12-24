@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["dom", "dom.iterable", "ES2023"],
+    "lib": ["dom", "dom.iterable", "ES2024"],
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
@@ -13,12 +13,14 @@
     "isolatedModules": true,
     "types": ["node", "vite/client"],
     "paths": {
+      "@/lib/authToken": ["./src/renderer/authToken.ts"],
+      "@/components/GoogleSignIn": ["./src/renderer/BrowserSignIn.tsx"],
       "@/*": ["./stemhub/frontend/*"],
       "next/link": ["./src/renderer/next/link.tsx"],
       "next/navigation": ["./src/renderer/next/navigation.ts"],
       "*": ["./node_modules/@types/*", "./node_modules/*"]
     }
   },
-  "include": ["src", "*.ts", "*.mts"],
+  "include": ["src", "scripts", "*.ts", "*.mts"],
   "exclude": ["node_modules", "out"]
 }

@@ -1,5 +1,5 @@
-// The web app's signed-in pages and sign-in pages, from frontend/app, on the
-// same paths as on the website.
+// The app's own pages, under /local, and the web app's signed-in pages and sign-in pages, from
+// frontend/app, on the same paths as on the website.
 import type { ReactNode } from "react";
 import { Navigate, Outlet, useLocation, type RouteObject } from "react-router";
 import AdminLayout from "@/app/admin/layout";
@@ -11,6 +11,7 @@ import ExplorePage from "@/app/dashboard/explore/page";
 import ProfilePage from "@/app/dashboard/profile/page";
 import DashboardProjectsPage from "@/app/dashboard/projects/page";
 import SettingsPage from "@/app/dashboard/settings/page";
+import ForgotPasswordPage from "@/app/forgot-password/page";
 import LoginPage from "@/app/login/page";
 import ProjectsLayout from "@/app/projects/layout";
 import ProjectPage from "@/app/projects/page";
@@ -19,19 +20,30 @@ import PullRequestsPage from "@/app/projects/pull-requests/page";
 import RegisterPage from "@/app/register/page";
 import { QueryProvider } from "@/components/QueryProvider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { TermsGate } from "@/components/TermsGate";
 import { ToastProvider } from "@/components/ToastProvider";
+import { WindowFrame } from "./frame/WindowFrame";
+import { LocalHome } from "./local/LocalHome";
+import { LocalSettings } from "./local/LocalSettings";
+import { LocalProject } from "./local/project/LocalProject";
+import { HOMES, SETUP_PATHS } from "./modes";
+import { Setup } from "./setup/Setup";
+import { SetupGate } from "./setup/SetupGate";
+import { SignedInGate } from "./SignedInGate";
 import { WebOnlyPage } from "./WebOnlyPage";
 
 /** The pages only the website has; they open in the browser. */
-export const WEB_ONLY_PATHS = ["/beta", "/terms", "/privacy", "/auth/callback"];
+export const WEB_ONLY_PATHS = ["/beta", "/terms", "/privacy", "/reset-password", "/auth/callback", "/auth/app"];
 
-/** What the web's root layout (app/layout.tsx) puts around every page. */
+/** What the web's root layout (app/layout.tsx) puts around every page, and the app's window. */
 function Root() {
     return (
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
             <QueryProvider>
                 <ToastProvider>
-                    <Outlet />
+                    <WindowFrame>
+                        <Outlet />
+                    </WindowFrame>
                 </ToastProvider>
             </QueryProvider>
         </ThemeProvider>
@@ -55,6 +67,7 @@ function MovedTo({ pathname }: { pathname: string }) {
     return <Navigate to={pathname + search} replace />;
 }
 
+const Local = withLayout(({ children }) => <SignedInGate><TermsGate><SetupGate>{children}</SetupGate></TermsGate></SignedInGate>);
 const Dashboard = withLayout(DashboardLayout);
 const Projects = withLayout(ProjectsLayout);
 const Admin = withLayout(AdminLayout);
@@ -63,10 +76,18 @@ export const routes: RouteObject[] = [
     {
         element: <Root />,
         children: [
-            // the website's home is the landing page; the app opens on the dashboard
-            { path: "/", element: <Navigate to="/dashboard" replace /> },
+            // the website's home is the landing page; the app opens on this computer's projects
+            { path: "/", element: <Navigate to={HOMES.local} replace /> },
+            { path: HOMES.local, element: <Local />, children: [
+                { index: true, element: <LocalHome /> },
+                { path: "projects/:projectId", element: <LocalProject /> },
+                { path: "settings", element: <LocalSettings /> },
+                // one route, or what was ticked would be lost between the two steps
+                { path: `${SETUP_PATHS.projects}/:step?`, element: <Setup /> },
+            ] },
             { path: "/login", element: <LoginPage /> },
             { path: "/register", element: <RegisterPage /> },
+            { path: "/forgot-password", element: <ForgotPasswordPage /> },
             {
                 path: "/dashboard",
                 element: <Dashboard />,
@@ -98,7 +119,7 @@ export const routes: RouteObject[] = [
                 ],
             },
             ...WEB_ONLY_PATHS.map((path) => ({ path, element: <WebOnlyPage /> })),
-            { path: "*", element: <Navigate to="/dashboard" replace /> },
+            { path: "*", element: <Navigate to={HOMES.local} replace /> },
         ],
     },
 ];

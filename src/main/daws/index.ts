@@ -1,0 +1,34 @@
+// The DAWs the app knows. To add one: write its module, and list it here.
+import { stat } from "node:fs/promises";
+import { win32 } from "node:path";
+import { ABLETON_LIVE } from "./abletonLive";
+import type { DawModule } from "./daw";
+import { FL_STUDIO } from "./flStudio";
+
+export * from "./daw";
+
+export const DAWS: readonly DawModule[] = [FL_STUDIO, ABLETON_LIVE];
+
+export const projectExtensions = (): string[] => DAWS.flatMap((daw) => daw.projectExtensions);
+
+/** The DAW whose project this file is, by its extension. */
+export function dawFor(file: string): DawModule | null {
+    // Windows' rules also split paths written with "/".
+    const { base, ext } = win32.parse(file);
+    // "._Song.flp" is what macOS writes beside Song.flp on some drives: not a project.
+    if (base.startsWith(".")) return null;
+    return DAWS.find((daw) => daw.projectExtensions.includes(ext.toLowerCase())) ?? null;
+}
+
+/**
+ * Opens a project in its DAW: the application the computer opens such files with.
+ * `openPath` is Electron's: it gives an error message, or "".
+ */
+export async function openProject(file: string, openPath: (file: string) => Promise<string>): Promise<void> {
+    const daw = dawFor(file);
+    // Anything else could be a program.
+    const isFolder = await stat(file).then((stats) => stats.isDirectory(), () => false);
+    if (!daw || isFolder) throw new Error("StemHub ne peut pas ouvrir ce fichier.");
+    const failure = await openPath(file);
+    if (failure) throw new Error(`${daw.name} n’a pas ouvert le projet. Vérifie qu’il est installé sur cet ordinateur.`, { cause: failure });
+}

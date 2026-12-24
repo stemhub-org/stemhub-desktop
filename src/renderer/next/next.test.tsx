@@ -35,6 +35,20 @@ describe("next/navigation adapter", () => {
         expect(screen.getByText("/projects p1")).toBeTruthy();
     });
 
+    it("opens the app's home, not the website's, after signing in", () => {
+        function Page() {
+            const router = useRouter();
+            return <button onClick={() => router.push("/dashboard")}>in</button>;
+        }
+        vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+        for (const [from, to] of [["/login", "/local"], ["/register", "/local"], ["/projects", "/dashboard"]]) {
+            const { unmount } = renderAt(from, <Page />);
+            fireEvent.click(screen.getByText("in"));
+            expect(where()).toBe(to);
+            unmount();
+        }
+    });
+
     it("pushes, replaces and goes back", () => {
         function Page() {
             const router = useRouter();

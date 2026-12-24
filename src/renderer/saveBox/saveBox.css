@@ -1,0 +1,57 @@
+@keyframes save-box-time {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}
+
+/* The same time, in seconds. */
+@property --seconds-left {
+    syntax: "<integer>";
+    initial-value: 6;
+    inherits: false;
+}
+@keyframes save-box-seconds {
+    to {
+        --seconds-left: 0;
+    }
+}
+
+/* The time left before the box goes: its end is what closes it. Held while the pointer is on the box. */
+.save-box-time {
+    transform-origin: left;
+    animation: save-box-time 6s linear forwards;
+}
+.save-box-seconds {
+    counter-reset: seconds var(--seconds-left);
+    animation: save-box-seconds 6s steps(6) forwards;
+}
+.save-box-seconds::before {
+    content: counter(seconds) "\00a0s";
+}
+.save-box:hover :is(.save-box-time, .save-box-seconds) {
+    animation-play-state: paused;
+}
+
+/* The website stops everything that moves for those who asked for less motion; the box still has to close by itself. */
+@media (prefers-reduced-motion: reduce) {
+    .studio .save-box .save-box-time {
+        animation: save-box-time 6s steps(6) forwards !important;
+    }
+    .studio .save-box .save-box-seconds {
+        animation: save-box-seconds 6s steps(6) forwards !important;
+    }
+    .studio .save-box:hover :is(.save-box-time, .save-box-seconds) {
+        animation-play-state: paused !important;
+    }
+}
+
+/* Its shadow stays inside its window, which leaves 16 px around it (src/main/saveBox/boxBounds.ts). */
+.studio .save-box .floating {
+    box-shadow: 0 3px 14px #0004;
+}
+.save-box {
+    transition: opacity 200ms;
+}
