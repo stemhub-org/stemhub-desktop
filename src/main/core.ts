@@ -51,8 +51,6 @@ export interface CoreOptions {
     /** Before that: the version is about to be made, then maybe wasn't. */
     onAutoSaving?: AutoSaveOptions["onSaving"];
     onNotAutoSaved?: AutoSaveOptions["onNotSaved"];
-    /** A version was given another message, by any window. */
-    onDescribed?: (versionId: string, message: string | null) => void;
 }
 
 export interface Core {
@@ -162,7 +160,6 @@ export async function openCore(options: CoreOptions): Promise<Core> {
             await own.updateMessage(versionId, text);
         }
         shown.described(versionId, text);
-        options.onDescribed?.(versionId, text);
     };
     const shown = new LocalProjects({
         workingCopies,

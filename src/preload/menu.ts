@@ -9,9 +9,7 @@ const bridge: MenuBridge = {
         ipcRenderer.on(MENU_CHANNELS.changed, forward);
         return () => ipcRenderer.off(MENU_CHANNELS.changed, forward);
     },
-    pause: (isPaused) => ipcRenderer.send(MENU_CHANNELS.pause, isPaused),
     openAtLogin: (isOn) => ipcRenderer.send(MENU_CHANNELS.openAtLogin, isOn),
-    writeMessage: () => ipcRenderer.send(MENU_CHANNELS.writeMessage),
     open: (target) => ipcRenderer.send(MENU_CHANNELS.open, target),
     installUpdate: () => ipcRenderer.send(MENU_CHANNELS.installUpdate),
     quit: () => ipcRenderer.send(MENU_CHANNELS.quit),

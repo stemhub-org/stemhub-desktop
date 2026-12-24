@@ -95,7 +95,7 @@ function Message({ version: { entry, label }, isShown, isOwn, onPick, onSave }: 
                 aria-current={isShown ? "true" : undefined}
                 aria-label={`${label} · ${text}`}
                 onClick={pick}
-                className={cn("min-w-0 text-left break-words after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-foreground", !isShown && "line-clamp-2", !message && "text-foreground-muted")}
+                className={cn("version-pick min-w-0 text-left break-words after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-foreground", !isShown && "line-clamp-2", !message && "text-foreground-muted")}
             >
                 {text}
             </button>

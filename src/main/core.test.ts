@@ -45,9 +45,8 @@ const onProjects = vi.fn();
 /** The versions of the branch without any. */
 const onStarted = vi.fn((): unknown[] => []);
 const onAutoSaved = vi.fn();
-const onDescribed = vi.fn();
 const open = () =>
-    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: () => [join(root, "Desktop")] });
+    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, sharedFolders: () => [join(root, "Desktop")] });
 
 beforeEach(async () => {
     isSetUp = true;
@@ -83,7 +82,7 @@ beforeEach(async () => {
 afterEach(async () => {
     await core.close();
     vi.unstubAllGlobals();
-    for (const mock of [requests, checks, onCreateBranch, onMe, onProjects, onAutoSaved, onDescribed]) mock.mockReset();
+    for (const mock of [requests, checks, onCreateBranch, onMe, onProjects, onAutoSaved]) mock.mockReset();
     rmSync(root, { recursive: true, force: true });
 });
 
@@ -221,7 +220,6 @@ describe("the app core", () => {
         await expect(core.setMessage(save.version.version_id, "mine")).rejects.toMatchObject({ kind: "other_account" });
         expect(core.queue.list()[0]?.save.version.message).toBe("808 slide");
         expect(requests).toHaveBeenCalledWith(`/versions/${ids.version}`);
-        expect(onDescribed.mock.calls).toEqual([[save.version.version_id, "808 slide"], [ids.version, "hi"]]);
     });
 
     it("makes a version of each save in the DAWs' folders, and in those of the projects it knows", async () => {

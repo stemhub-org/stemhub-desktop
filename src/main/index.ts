@@ -11,7 +11,7 @@ import { leaveDiskImage } from "./diskImage";
 import { APP_ID, RELEASES } from "../shared/appId";
 import { OPEN_PAGE_CHANNEL, type AutoSaveStatus } from "../shared/bridge";
 import type { MenuTarget } from "../shared/menu";
-import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, PAUSE_MS, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
+import { createIcon, keepLastSave, MENU_WIDTH, menuBounds, openAtLogin, serveMenu, type LastSaveKeeper, type Menu } from "./menu";
 import { applicationFolders } from "./files/applications";
 import { documentsFolder, foldersThere } from "./files/systemFolders";
 import { linkIn, readLink, registerLinks } from "./links";
@@ -47,6 +47,8 @@ protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
+/** How long a pause of auto-save lasts. */
+const PAUSE_MS = 60 * 60_000;
 const LOG_FILE = join(app.getPath("userData"), "logs", "stemhub.log");
 const LOGIN = openAtLogin(app, process.platform, process.argv);
 
@@ -276,7 +278,6 @@ function startCore(session: Session): void {
         },
         onAutoSaving: (saving) => box?.saving(saving),
         onNotAutoSaved: (versionId, problem) => box?.notSaved(versionId, problem),
-        onDescribed: (versionId, message) => lastSave?.described(versionId, message),
         onSent: (sent) => {
             lastSave?.sent(sent);
             box?.sent(sent);
@@ -302,10 +303,6 @@ function startCore(session: Session): void {
                 isSignedIn: () => session.token !== null,
                 openWindow: (onClosed) => openMenuWindow(shown, onClosed),
                 openApp: (target) => showWindow(pathOf(target)),
-                writeMessage: () => {
-                    const version = last.get();
-                    if (version) box?.ask(version);
-                },
                 quit: () => app.quit(),
             });
             session.onChange(() => {
