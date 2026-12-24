@@ -8,7 +8,7 @@ import type { LocalProjects, ProjectFile, WaitingVersion } from "../../../shared
 import { useWhileShown } from "../../useWhileShown";
 import { inOrder, lanesOf } from "./lanes";
 
-const OFFLINE = "You are offline. The history shows once you are back.";
+const OFFLINE = "Tu es hors ligne. L’historique s’affichera une fois la connexion revenue.";
 
 export interface ProjectHistory {
     /** null while it isn't known. */

@@ -14,16 +14,16 @@ export function StateBody({ face, missingSamples, act }: { face: CardFace; missi
     const [asking, setAsking] = useState<Confirmed | null>(null);
     return (
         <>
-            {face.text && <p className="max-w-full text-sm break-words text-foreground-muted">{face.text}</p>}
+            {face.text && <p className="max-w-full text-xs break-words text-foreground-muted">{face.text}</p>}
             {face.items && <FileNames names={face.items} />}
             {missingSamples.length > 0 && (
-                <div className="max-w-full text-sm text-signal-text">
-                    <p>{missingSamples.length === 1 ? "A sample may be missing:" : `${missingSamples.length} samples may be missing:`}</p>
+                <div className="max-w-full text-xs text-signal-text">
+                    <p>{missingSamples.length === 1 ? "Il manque peut-être un sample :" : `Il manque peut-être ${missingSamples.length} samples :`}</p>
                     <FileNames names={missingSamples} />
                 </div>
             )}
             {face.buttons.length > 0 && (
-                <div className="relative z-10 mt-auto flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="relative z-10 mt-auto flex w-full flex-wrap items-center gap-2 pt-1.5">
                     {face.buttons.map((button) => <ActionButton key={JSON.stringify(button.action)} button={button} act={async (action) => (button.confirm ? setAsking({ ...button.confirm, action }) : act(action))} />)}
                 </div>
             )}
@@ -36,7 +36,7 @@ export function StateBody({ face, missingSamples, act }: { face: CardFace; missi
 function FileNames({ names }: { names: readonly string[] }) {
     const isLong = names.length > NAMES_IN_VIEW;
     return (
-        <ul tabIndex={isLong ? 0 : undefined} aria-label="Samples" className={cn("max-w-full text-sm text-foreground-muted", isLong && "relative z-10 max-h-24 overflow-y-auto")}>
+        <ul tabIndex={isLong ? 0 : undefined} aria-label="Samples" className={cn("max-w-full text-xs text-foreground-muted", isLong && "relative z-10 max-h-20 overflow-y-auto")}>
             {names.map((name) => <li key={name} className="break-all">{name}</li>)}
         </ul>
     );
@@ -50,8 +50,7 @@ export function ActionButton({ button, act }: { button: CardButton; act: Act }) 
         setIsBusy(false);
     };
     return (
-        // without its side padding, a ghost button's text lines up with the card's, on any line
-        <Button variant={button.variant} size="sm" icon={button.icon} loading={isBusy} onClick={() => void run()} className={cn("max-w-full", button.variant === "ghost" && "px-0! text-foreground-muted! hover:bg-transparent! hover:text-foreground!")}>
+        <Button variant={button.variant} size={button.size ?? "sm"} icon={button.icon} loading={isBusy} onClick={() => void run()} className="max-w-full">
             <span className="truncate">{button.label}</span>
         </Button>
     );

@@ -5,11 +5,13 @@ import type { HistoryLane } from "@/app/projects/history/components/ArrangementV
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { apiFetch, errorMessage } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { projectRole } from "@/lib/pullRequestPermissions";
 import { useCollaborators, useCurrentUser, useProjectSummary } from "@/lib/queries";
 import type { Branch } from "@/types/project";
 import type { ProjectFile } from "../../../shared/projects";
 import { filesAt, filesOn } from "./files";
+import { inText } from "../../../shared/branches";
 import { mainLaneOf, savedSince, startOf, type MainVersion } from "./lanes";
 import { useToldAct } from "./useToldAct";
 
@@ -38,8 +40,8 @@ export function ReplaceMain({ projectId, lanes, lane, files, onRefresh, onDone }
     return (
         <>
             {isOffered && (
-                <Button variant="secondary" size="sm" className="max-w-60" onClick={() => setAsked(lane.branch)}>
-                    <span className="truncate">Replace {main.branch.name}</span>
+                <Button variant="secondary" className="max-w-60" onClick={() => setAsked(lane.branch)}>
+                    <span className="truncate">Remplacer {inText(main.branch.name)}</span>
                 </Button>
             )}
             {asked && (
@@ -63,7 +65,7 @@ export function ReplaceMain({ projectId, lanes, lane, files, onRefresh, onDone }
 
 /** main's last ones: enough to tell those of the branch from the others. */
 const VERSIONS_READ = 20;
-const OFFLINE = "You are offline. Try again once you are back.";
+const OFFLINE = "Tu es hors ligne. Réessaie une fois la connexion revenue.";
 
 interface DialogProps extends Omit<Props, "lane" | "onDone"> {
     branch: Branch;
@@ -105,29 +107,29 @@ function ReplaceDialog({ projectId, lanes, branch, main: { branch: main }, files
         <Dialog
             open
             onClose={close}
-            title={`Replace ${main.name}`}
+            title={`Remplacer ${inText(main.name)}`}
             footer={
                 <>
-                    <Button ref={cancel} variant="ghost" disabled={isBusy} onClick={close}>Cancel</Button>
-                    <Button loading={isBusy} disabled={!canRun} onClick={replace}>{isSame && moving.length > 0 ? `Go on with ${main.name}` : "Replace"}</Button>
+                    <Button ref={cancel} variant="ghost" disabled={isBusy} onClick={close}>Annuler</Button>
+                    <Button loading={isBusy} disabled={!canRun} onClick={replace}>{isSame && moving.length > 0 ? `Continuer sur ${inText(main.name)}` : "Remplacer"}</Button>
                 </>
             }
         >
             <div className="flex flex-col gap-4 text-sm break-words">
-                {!last && <p>{branch.name} isn&apos;t there anymore.</p>}
-                {last && isSame && <p>{main.name} is already the same as {last.label} of {branch.name}{moving.length === 0 && ": there is nothing to replace"}.</p>}
-                {last && !isSame && <p>{main.name} gets a new version, the same as {last.label} of {branch.name}. Everything saved on {main.name} before stays in its history.</p>}
+                {!last && <p>{branch.name} n’existe plus.</p>}
+                {last && isSame && <p>{inText(main.name, "Le")} est déjà identique à {last.label} {inText(branch.name, "du")}{moving.length === 0 && " : il n’y a rien à remplacer"}.</p>}
+                {last && !isSame && <p>{inText(main.name, "Le")} reçoit une nouvelle version, identique à {last.label} {inText(branch.name, "du")}. Tout ce qu’il avait avant reste dans son historique.</p>}
                 {lane && isLoaded && !isSame && <SavedSince count={savedSince(saved, lanes, lane)} branchName={branch.name} mainName={main.name} />}
                 {moving.map(({ file, name, folder }) => (
-                    <p key={file} className="text-foreground-muted">{name} stays where it is, in {folder}, and its next saves go on {main.name}.</p>
+                    <p key={file} className="text-foreground-muted">{name} reste où il est, dans {folder}, et ses prochaines sauvegardes vont sur {inText(main.name)}.</p>
                 ))}
                 {!isSame && filesOn(files, main.id).map(({ file, name, folder }) => (
-                    <p key={file} className="text-foreground-muted">{name}, in {folder}, keeps {main.name} as it is now. Its next save will start a branch of its own.</p>
+                    <p key={file} className="text-foreground-muted">{name}, dans {folder}, garde {inText(main.name)} tel qu’il est maintenant. Sa prochaine sauvegarde commencera sa propre variante.</p>
                 ))}
                 {unread !== null && (
                     <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-signal-text">
                         <p className="min-w-0 flex-1">{unread}</p>
-                        <Button variant="ghost" size="sm" onClick={look}>Try again</Button>
+                        <Button variant="ghost" size="sm" onClick={look}>Réessayer</Button>
                     </div>
                 )}
                 {problem !== null && <p role="alert" className="text-signal-text">{problem}</p>}
@@ -142,8 +144,8 @@ function SavedSince({ count, branchName, mainName }: { count: number | null; bra
     return (
         <p role="alert" className="border-l-2 border-signal pl-3">
             {count === null
-                ? `${branchName} doesn't come from the last versions of ${mainName}. What they changed may not be in the new version.`
-                : `${count} ${count === 1 ? "version was" : "versions were"} saved on ${mainName} since ${branchName} started. What ${count === 1 ? "it" : "they"} changed won't be in the new version.`}
+                ? `${branchName} ne part pas des dernières versions ${inText(mainName, "du")}. Leurs changements ne seront peut-être pas dans la nouvelle version.`
+                : `${plural(count, "version enregistrée", "versions enregistrées")} sur ${inText(mainName)} depuis le début de ${branchName}. ${count === 1 ? "Ses changements" : "Leurs changements"} ne seront pas dans la nouvelle version.`}
         </p>
     );
 }

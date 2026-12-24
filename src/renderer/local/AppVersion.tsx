@@ -18,18 +18,18 @@ export function AppVersion({ version }: { version: string }) {
     };
     const { updates } = window.stemhub;
     return (
-        <section className="flex min-w-0 flex-col items-start gap-3">
-            <h2 className="text-lg font-bold">Updates</h2>
-            <p className="text-sm text-foreground-muted">You have StemHub {version}.</p>
+        <section className="preference-panel">
+            <h2>Mises à jour</h2>
+            <p className="text-sm text-foreground-muted">Tu as StemHub {version}.</p>
             {update ? (
                 <>
                     <p className="text-sm">
-                        {update.isReady ? `StemHub ${update.version} is ready. It installs when you quit StemHub, or now.` : `StemHub ${update.version} is out. Download it, then replace this one.`}
+                        {update.isReady ? `StemHub ${update.version} est prêt. Il s’installe quand tu quittes StemHub, ou maintenant.` : `StemHub ${update.version} est sorti. Télécharge-le, puis remplace celui-ci.`}
                     </p>
-                    <Button size="sm" onClick={() => updates.install()}>{update.isReady ? "Restart to update" : "Download"}</Button>
+                    <Button size="sm" className="self-start" onClick={() => updates.install()}>{update.isReady ? "Redémarrer et installer" : "Télécharger"}</Button>
                 </>
             ) : (
-                <Button variant="secondary" size="sm" loading={isChecking} onClick={() => void check()}>Check for updates</Button>
+                <Button variant="secondary" size="sm" loading={isChecking} className="self-start" onClick={() => void check()}>Chercher une mise à jour</Button>
             )}
             <p role="status" className="text-sm text-foreground-muted empty:hidden">{!update && answer}</p>
         </section>

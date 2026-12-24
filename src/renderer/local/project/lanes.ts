@@ -1,9 +1,11 @@
 // A project's branches as the website's arrangement shows them, with the versions only this computer has yet.
 import type { HistoryLane, HistoryVersion } from "@/app/projects/history/components/ArrangementView";
+import { branchDisplayName, MAIN_BRANCH } from "@/lib/branchName";
 import type { Branch, OwnerSummary, VersionDiffHistoryEntry } from "@/types/project";
 import type { LocalProjects, WaitingVersion } from "../../../shared/projects";
 
-const MAIN = "main";
+/** What StemHub would say of a version it doesn't have. */
+export const NOT_SENT_YET = "Pas encore sur StemHub : ses changements s’afficheront une fois envoyée.";
 
 export interface BranchHistory {
     branch: Branch;
@@ -16,7 +18,7 @@ export interface BranchHistory {
 
 /** Main on top, then the others in the order they were made. */
 export const inOrder = (branches: readonly Branch[]): readonly Branch[] =>
-    branches.toSorted((a, b) => Number(b.name === MAIN) - Number(a.name === MAIN) || a.created_at.localeCompare(b.created_at));
+    branches.toSorted((a, b) => Number(b.name === MAIN_BRANCH) - Number(a.name === MAIN_BRANCH) || a.created_at.localeCompare(b.created_at));
 
 /** V1 is the first version saved on its branch. */
 export function lanesOf(histories: readonly BranchHistory[], waiting: readonly WaitingVersion[], messages: LocalProjects["messages"], me: OwnerSummary | null): HistoryLane[] {
@@ -47,7 +49,7 @@ const entryOf = (version: WaitingVersion, branchName: string, me: OwnerSummary |
     },
     compared_to_version_id: null,
     status: "unsupported",
-    status_message: "Not on StemHub yet: its changes show once it is.",
+    status_message: NOT_SENT_YET,
     summary: null,
     changes: [],
 });
@@ -74,7 +76,7 @@ export const isStartGone = (lanes: readonly HistoryLane[], lane: HistoryLane): b
     lanes.every(({ versions }) => versions) && startOf(lane.branch) !== null && lastOn(lanes, lane) === null;
 
 /** The one that can be replaced: every project starts with it. */
-export const mainLaneOf = (lanes: readonly HistoryLane[]): HistoryLane | undefined => lanes.find(({ branch }) => branch.name === MAIN);
+export const mainLaneOf = (lanes: readonly HistoryLane[]): HistoryLane | undefined => lanes.find(({ branch }) => branch.name === MAIN_BRANCH);
 
 /** A version of main, as the API lists them. */
 export interface MainVersion {
@@ -115,7 +117,7 @@ export function selectionOf(lanes: readonly HistoryLane[], asked: { versionId: s
 export function labelOf(lanes: readonly HistoryLane[], versionId: string | null, shownBranchId?: string): string | null {
     for (const { branch, versions } of lanes) {
         const label = versions?.find(({ entry }) => entry.version.id === versionId)?.label;
-        if (label) return branch.id === shownBranchId ? label : `${label} · ${branch.name}`;
+        if (label) return branch.id === shownBranchId ? label : `${label} · ${branchDisplayName(branch.name)}`;
     }
     return null;
 }

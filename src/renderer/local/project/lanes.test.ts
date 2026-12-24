@@ -18,7 +18,7 @@ describe("a project's lanes", () => {
         const lanes = lanesOf([history("main", ["b", "a"]), history("ideas", []), history("loading")], [waiting("b", "main"), waiting("c", "main"), waiting("d", "main"), waiting("e", "ideas"), waiting("f", "loading"), waiting("g", "deleted")], { b: "sent", c: "808 slide", a: null }, { id: "me", username: "Erwan" });
         expect(labels(lanes)).toEqual([["V4 d", "V3 c", "V2 b", "V1 a"], ["V1 e"], undefined]);
         expect(lanes[0]!.versions!.map(({ entry: { version } }) => version.message)).toEqual([null, "808 slide", "sent", null]);
-        expect(lanes[0]!.versions![0]!.entry).toMatchObject({ status: "unsupported", status_message: expect.stringMatching(/Not on StemHub yet/), version: { author: { username: "Erwan" }, source_daw: "FL Studio", branch_name: "main" } });
+        expect(lanes[0]!.versions![0]!.entry).toMatchObject({ status: "unsupported", status_message: expect.stringMatching(/Pas encore sur StemHub/), version: { author: { username: "Erwan" }, source_daw: "FL Studio", branch_name: "main" } });
     });
 
     it("tell how many versions of main a branch doesn't come from", () => {
@@ -55,6 +55,6 @@ describe("a project's lanes", () => {
 
     it("name a version with its branch, unless it is the one shown", () => {
         const lanes = lanesOf([history("main", ["b", "a"]), history("loading")], [], {}, null);
-        expect([labelOf(lanes, "b"), labelOf(lanes, "a", "main"), labelOf(lanes, "gone"), labelOf(lanes, null)]).toEqual(["V2 · main", "V1", null, null]);
+        expect([labelOf(lanes, "b"), labelOf(lanes, "a", "main"), labelOf(lanes, "gone"), labelOf(lanes, null)]).toEqual(["V2 · Mix original", "V1", null, null]);
     });
 });

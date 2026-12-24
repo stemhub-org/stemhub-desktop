@@ -1,7 +1,8 @@
 // The app's settings on this computer. Those of the account are the website's.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { Button } from "@/components/ui/Button";
+import { SectionHeading } from "@/components/SectionHeading";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
 import { SETTINGS_PATHS } from "../modes";
 import { Switch } from "../Switch";
@@ -19,43 +20,54 @@ export function LocalSettings() {
     const act = useAct();
     return (
         <WithSidebar projects={projects} current="settings">
-            <main className="flex max-w-3xl flex-col gap-9">
-                <h1 className="font-display text-3xl leading-none font-extrabold tracking-[-0.02em] uppercase">Settings</h1>
+            <main className="app-page flex max-w-3xl flex-col gap-6">
+                <SectionHeading lead="Tes" accent="réglages" />
                 {settings ? (
-                    <>
-                        <Part title="Watched folders" text="Each project saved in these folders gets versions. Removing a folder keeps the versions, and the projects you already have go on.">
-                            {projects ? <FolderBar folders={projects.folders} act={act} /> : <LoadingSteps label="Looking for the folders" />}
+                    // the website's settings, one panel per subject
+                    <div className="settings-fields personal-settings flex flex-col gap-[18px]">
+                        <Part title="Dossiers surveillés" text="Chaque projet sauvegardé dans ces dossiers a ses versions. Retirer un dossier garde les versions, et les projets que tu as déjà continuent.">
+                            {projects ? <FolderBar folders={projects.folders} act={act} /> : <LoadingSteps label="Recherche des dossiers" />}
                         </Part>
-                        <fieldset className="flex min-w-0 flex-col gap-2">
-                            <legend className="mb-3 text-lg font-bold">After each save in your DAW</legend>
-                            <AfterSaveChoices picked={settings.afterSave} />
-                        </fieldset>
+                        <Part title="Après chaque sauvegarde">
+                            <fieldset className="flex min-w-0 flex-col gap-2.5">
+                                <legend className="sr-only">Après chaque sauvegarde</legend>
+                                <AfterSaveChoices picked={settings.afterSave} />
+                            </fieldset>
+                        </Part>
                         {settings.opensAtLogin !== null && (
-                            <Part title="This computer" text="StemHub only makes versions while it runs. What you saved meanwhile gets one when it starts.">
-                                <Switch label="Open when the computer starts" isOn={settings.opensAtLogin} onChange={(opensAtLogin) => window.stemhub.settings.change({ opensAtLogin })} className="border border-line text-sm" />
-                            </Part>
+                            <section className="preference-panel">
+                                <Switch
+                                    label="Ouvrir StemHub au démarrage de l’ordinateur"
+                                    text="L’enregistrement auto marche seulement quand StemHub tourne. Ce que tu as sauvegardé entre-temps a sa version à l’ouverture."
+                                    isOn={settings.opensAtLogin}
+                                    onChange={(opensAtLogin) => window.stemhub.settings.change({ opensAtLogin })}
+                                    className="text-sm font-[550]"
+                                />
+                            </section>
                         )}
-                        <Part title="Your account" text="Your profile, your password and your account are the same on the website.">
-                            <Link to={SETTINGS_PATHS.web} className="relative self-start caps-label underline underline-offset-4 focus-corners">Account settings</Link>
+                        <Part title="Ton compte" text="Ton profil, ton mot de passe et ton compte sont les mêmes que sur le site.">
+                            <Link to={SETTINGS_PATHS.web} className={buttonClasses("secondary", "sm") + " self-start"}>Réglages du compte</Link>
                         </Part>
                         <AppVersion version={settings.appVersion} />
-                        <Part title="Something went wrong?" text="StemHub keeps a log of its errors on this computer. Send it to us, with what you were doing. It can name your folders and projects.">
-                            <Button variant="secondary" size="sm" className="self-start" onClick={() => window.stemhub.settings.showLog()}>Show the log</Button>
+                        <Part title="Un problème ?" text="StemHub garde un journal de ses erreurs sur cet ordinateur. Envoie-le-nous en disant ce que tu faisais. Il peut contenir le nom de tes dossiers et de tes projets.">
+                            <Button variant="secondary" size="sm" className="self-start" onClick={() => window.stemhub.settings.showLog()}>Afficher le journal</Button>
                         </Part>
-                    </>
+                    </div>
                 ) : (
-                    <LoadingSteps label="Loading the settings" />
+                    <LoadingSteps label="Chargement des réglages" />
                 )}
             </main>
         </WithSidebar>
     );
 }
 
-function Part({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+function Part({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
     return (
-        <section className="flex min-w-0 flex-col gap-3">
-            <h2 className="text-lg font-bold">{title}</h2>
-            <p className="text-sm text-foreground-muted">{text}</p>
+        <section className="preference-panel">
+            <div className="flex flex-col gap-1.5">
+                <h2>{title}</h2>
+                {text && <p className="text-[13px] text-foreground-muted">{text}</p>}
+            </div>
             {children}
         </section>
     );
