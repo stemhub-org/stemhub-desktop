@@ -17,18 +17,14 @@ it("gives the menu's page what it shows and does, not the session", async () => 
 
     await menu.read();
     expect(ipcRenderer.invoke).toHaveBeenCalledExactlyOnceWith(MENU_CHANNELS.read);
-    menu.pause(true);
     menu.openAtLogin(false);
-    menu.writeMessage();
     menu.open({ page: "settings" });
     menu.installUpdate();
     menu.quit();
     menu.resize(100);
     menu.close();
     expect(ipcRenderer.send.mock.calls).toEqual([
-        [MENU_CHANNELS.pause, true],
         [MENU_CHANNELS.openAtLogin, false],
-        [MENU_CHANNELS.writeMessage],
         [MENU_CHANNELS.open, { page: "settings" }],
         [MENU_CHANNELS.installUpdate],
         [MENU_CHANNELS.quit],

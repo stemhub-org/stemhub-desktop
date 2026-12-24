@@ -11,7 +11,6 @@ import { MENU_CHANNELS, type MenuState, type MenuTarget } from "../../shared/men
 import type { LastSaveKeeper } from "./lastSave";
 import type { OpenAtLogin } from "./openAtLogin";
 
-export const PAUSE_MS = 60 * 60_000;
 /** A click on the icon closes the menu first, as a click elsewhere: it isn't meant to open it again. */
 const REOPEN_MS = 250;
 const MAX_HEIGHT = 1_000;
@@ -29,13 +28,12 @@ export interface MenuOptions {
     };
     appOrigin: string;
     openWindow: (onClosed: () => void) => PanelWindow;
-    core: { activity: Core["activity"]; autoSave: Pick<Core["autoSave"], "pausedUntil" | "pause" | "list">; queue: Pick<Core["queue"], "list"> };
+    core: { activity: Core["activity"]; autoSave: Pick<Core["autoSave"], "pausedUntil" | "list">; queue: Pick<Core["queue"], "list"> };
     isSignedIn: () => boolean;
     lastSave: Pick<LastSaveKeeper, "get">;
     login: Pick<OpenAtLogin, "isOn" | "set">;
     updates: Updates;
     openApp: (target: MenuTarget) => void;
-    writeMessage: () => void;
     quit: () => void;
 }
 
@@ -48,7 +46,7 @@ export interface Menu {
     forget(): void;
 }
 
-export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSave, login, updates, openApp, writeMessage, quit }: MenuOptions): Menu {
+export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSave, login, updates, openApp, quit }: MenuOptions): Menu {
     let window: PanelWindow | null = null;
     let closedAt = 0;
     let activity: MenuState["activity"] = null;
@@ -99,12 +97,10 @@ export function serveMenu({ ipc, appOrigin, openWindow, core, isSignedIn, lastSa
             if (fromApp(event)) listener(value);
         });
     ipc.handle(MENU_CHANNELS.read, (event) => (fromApp(event) ? state() : null));
-    on(MENU_CHANNELS.pause, (isPaused) => core.autoSave.pause(isPaused === true ? Date.now() + PAUSE_MS : null));
     on(MENU_CHANNELS.openAtLogin, (isOn) => {
         login.set(isOn === true);
         refresh();
     });
-    on(MENU_CHANNELS.writeMessage, () => choose(writeMessage));
     on(MENU_CHANNELS.open, (value) => {
         const target = targetSchema.safeParse(value);
         if (target.success) choose(() => openApp(target.data));

@@ -14,15 +14,12 @@ const LAST = { versionId: "a" } as LastSave;
 let listeners: Map<string, (event: { senderFrame: { url: string } | null }, ...args: unknown[]) => unknown>;
 let windows: { [K in keyof PanelWindow]: ReturnType<typeof vi.fn> }[];
 let isSignedIn: boolean;
-let pausedUntil: number | null;
 let queue: { state: string; problem: string | null }[];
 let files: { file: string; state: string; problem: string | null }[];
 let menu: Menu;
 const activity = vi.fn<() => Promise<TeamActivity[]>>();
-const pause = vi.fn((until: number | null) => void (pausedUntil = until));
 const login = { isOn: vi.fn(() => false), set: vi.fn() };
 const openApp = vi.fn();
-const writeMessage = vi.fn();
 const quit = vi.fn();
 const install = vi.fn();
 const ask = (channel: string, ...args: unknown[]) => listeners.get(channel)!({ senderFrame: { url: `${APP}/menu.html` } }, ...args);
@@ -35,11 +32,10 @@ beforeEach(() => {
     listeners = new Map();
     windows = [];
     isSignedIn = true;
-    pausedUntil = null;
     queue = [];
     files = [];
     const register = (channel: string, listener: Parameters<typeof listeners.set>[1]) => listeners.set(channel, listener);
-    const core = { activity, queue: { list: () => queue }, autoSave: { list: () => files, pause, get pausedUntil() { return pausedUntil; } } };
+    const core = { activity, queue: { list: () => queue }, autoSave: { list: () => files, pausedUntil: 12 } };
     menu = serveMenu({
         ipc: { handle: register, on: register },
         appOrigin: APP,
@@ -54,7 +50,6 @@ beforeEach(() => {
         login,
         updates: { get: () => ({ version: "2.0.0", isReady: true }), install },
         openApp,
-        writeMessage,
         quit,
     });
 });
@@ -89,7 +84,7 @@ describe("the menu", () => {
         ];
         expect(state()).toEqual({
             isSignedIn: true,
-            pausedUntil: null,
+            pausedUntil: 12,
             waiting: { count: 2, problem: "Can't reach StemHub." },
             refused: { count: 2, problem: "Too big." },
             notSaved: [{ fileName: "Song", problem: "Can't be read." }],
@@ -135,13 +130,6 @@ describe("the menu", () => {
         logged.mockRestore();
     });
 
-    it("pauses for an hour, and goes on", () => {
-        ask(MENU_CHANNELS.pause, true);
-        expect(state().pausedUntil).toBe(Date.now() + 3_600_000);
-        ask(MENU_CHANNELS.pause, false);
-        expect(state().pausedUntil).toBeNull();
-    });
-
     it("chooses whether the app opens with the computer", () => {
         menu.toggle();
         ask(MENU_CHANNELS.openAtLogin, true);
@@ -151,7 +139,6 @@ describe("the menu", () => {
     });
 
     it.each([
-        ["the message to write", MENU_CHANNELS.writeMessage, undefined, writeMessage],
         ["the app", MENU_CHANNELS.open, { page: "home" }, openApp],
         ["a project", MENU_CHANNELS.open, { page: "project", projectId: PROJECT }, openApp],
         ["a version to restore", MENU_CHANNELS.open, { page: "restore", projectId: PROJECT, versionId: PROJECT }, openApp],
@@ -184,6 +171,6 @@ describe("the menu", () => {
             const values: Record<string, unknown> = { [MENU_CHANNELS.open]: { page: "home" }, [MENU_CHANNELS.resize]: 100 };
             for (const [channel, listener] of listeners) expect(listener({ senderFrame }, values[channel] ?? true) ?? null).toBeNull();
         }
-        for (const action of [openApp, install, quit, writeMessage, pause, login.set, windows[0]!.close, windows[0]!.resize]) expect(action).not.toHaveBeenCalled();
+        for (const action of [openApp, install, quit, login.set, windows[0]!.close, windows[0]!.resize]) expect(action).not.toHaveBeenCalled();
     });
 });

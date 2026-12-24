@@ -74,21 +74,6 @@ describe("the corner box", () => {
         expect(opened).toHaveLength(2);
     });
 
-    it("opens with the keyboard on a version whose message the user asked to write", async () => {
-        const asked = { versionId: "a", projectName: "Night Drive", number: 16, message: "808" };
-        box.ask(asked);
-        expect(shown()).toEqual({ ...asked, ownBranch: null, asked: 1 });
-        expect(opened[0]!.window.focus).toHaveBeenCalledOnce();
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide")).toBeNull();
-        box.saved(saved("b"));
-        expect(opened).toHaveLength(1);
-        expect(shown()).toMatchObject({ versionId: "b", asked: null });
-        box.ask(asked);
-        // Another time, for the box to know it.
-        expect(shown()).toMatchObject({ versionId: "a", asked: 2 });
-        expect(opened[0]!.window.focus).toHaveBeenCalledTimes(2);
-    });
-
     it("stays away for a save made long ago", () => {
         box.saved(saved("a", Date.now() - 120_000));
         expect(opened).toEqual([]);

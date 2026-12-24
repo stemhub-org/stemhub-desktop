@@ -41,8 +41,6 @@ export interface SaveBox {
     notSaved(versionId: string, problem: string | null): void;
     saved(saved: Pick<AutoSaved, "save" | "savedAt">): void;
     sent(sent: Sent): void;
-    /** Opens it on a version, with the keyboard: the user asked to write its message. */
-    ask(version: Pick<SavedVersion, "versionId" | "projectName" | "number" | "message">): void;
     /** Another user signs in, or nobody: it was the one before's. */
     forget(): void;
 }
@@ -154,10 +152,6 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave, isFi
             if (problem !== null) show({ ...version, isSaving: false, problem });
             else if (previous) show({ ...previous, asked: version.asked });
             else window?.close();
-        },
-        ask(wanted) {
-            show({ ...wanted, ownBranch: null, asked: (asks += 1) });
-            window?.focus();
         },
         saved({ save, savedAt }) {
             const versionId = save.version.version_id;

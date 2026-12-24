@@ -4,7 +4,7 @@ import type { LastSave, MenuBridge, MenuState } from "../../shared/menu";
 import { Menu } from "./Menu";
 
 const PAUSE_END = new Date(2026, 11, 23, 17, 42).getTime();
-const V16: LastSave = { versionId: "a", projectName: "Night Drive", number: 16, dawName: "Some DAW", message: null, savedAt: new Date(2026, 11, 23, 16, 42).getTime(), isSent: true };
+const V16: LastSave = { versionId: "a", projectName: "Night Drive", number: 16, dawName: "Some DAW", savedAt: new Date(2026, 11, 23, 16, 42).getTime(), isSent: true };
 const STATE: MenuState = { isSignedIn: true, pausedUntil: null, waiting: { count: 0, problem: null }, refused: { count: 0, problem: null }, notSaved: [], lastSave: V16, activity: null, opensAtLogin: false, update: null };
 const ITEM = {
     item: {
@@ -21,7 +21,7 @@ const ITEM = {
 };
 
 let change: (state: MenuState) => void;
-const bridge = { pause: vi.fn(), openAtLogin: vi.fn(), writeMessage: vi.fn(), open: vi.fn(), installUpdate: vi.fn(), quit: vi.fn(), resize: vi.fn(), close: vi.fn() };
+const bridge = { openAtLogin: vi.fn(), open: vi.fn(), installUpdate: vi.fn(), quit: vi.fn(), resize: vi.fn(), close: vi.fn() };
 const open = async (state: Partial<MenuState> = {}) => {
     window.menu = {
         ...bridge,
@@ -47,18 +47,15 @@ beforeEach(() => {
 });
 
 describe("the menu's page", () => {
-    it("shows the last version, and lets its message be written", async () => {
+    it("shows the last version", async () => {
         await open();
         expect(bridge.resize).toHaveBeenCalled();
         expect(screen.getByText("Auto activé")).toBeTruthy();
         expect(screen.getByText("Dernière sauvegarde dans Some DAW")).toBeTruthy();
         expect(screen.getByText("v16 enregistrée automatiquement")).toBeTruthy();
         expect(screen.getByText("16:42")).toBeTruthy();
-        click("Ajouter un message à v16");
-        expect(bridge.writeMessage).toHaveBeenCalledOnce();
-        act(() => change({ ...STATE, lastSave: { ...V16, number: null, message: "808", isSent: false } }));
+        act(() => change({ ...STATE, lastSave: { ...V16, number: null, isSent: false } }));
         expect(screen.getByText("Version enregistrée sur cet ordinateur")).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Modifier le message de cette version" })).toBeTruthy();
     });
 
     it("tells what is late, and why", async () => {
@@ -73,15 +70,9 @@ describe("the menu's page", () => {
         expect(screen.getByText(/2 versions non envoyées.*en dehors du dossier/)).toBeTruthy();
     });
 
-    it("pauses, and says until when", async () => {
-        await open();
-        click(/Mettre en pause/, "switch");
-        expect(bridge.pause).toHaveBeenLastCalledWith(true);
-        act(() => change({ ...STATE, pausedUntil: PAUSE_END }));
+    it("says until when auto-save is paused", async () => {
+        await open({ pausedUntil: PAUSE_END });
         expect(screen.getByText("En pause jusqu’à 17:42")).toBeTruthy();
-        expect(screen.getByRole("switch", { name: /pause/ }).getAttribute("aria-checked")).toBe("true");
-        click(/Mettre en pause/, "switch");
-        expect(bridge.pause).toHaveBeenLastCalledWith(false);
     });
 
     it("opens with the computer, where that can be chosen", async () => {
