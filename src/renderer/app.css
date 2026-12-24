@@ -133,6 +133,11 @@
     color: var(--focus);
     font-weight: 600;
 }
+/* Its area is the whole row (::after). Scaled while pressed, as the website's buttons, it would shrink to the text and lose the click. */
+.studio .version-list .version-pick:enabled:active {
+    translate: none;
+    scale: none;
+}
 .studio .version-list .moving-surface {
     border-color: color-mix(in srgb, var(--focus) 15%, transparent);
     background: color-mix(in srgb, var(--focus) 8%, transparent);
