@@ -69,12 +69,12 @@ export async function collect(request: CollectRequest): Promise<Collected> {
         if (!knowsSamples)
             throw new SaveError(
                 "too_many_files",
-                `This project's folder holds too much: a version can have ${MAX_FILES} audio and MIDI files. Give the project a folder of its own, with only the files it uses.`,
+                `Le dossier de ce projet contient trop de fichiers : une version peut avoir ${MAX_FILES} fichiers audio et MIDI. Mets le projet dans son propre dossier, avec seulement les fichiers qu’il utilise.`,
             );
     }
     const used = await arrange(projectFile, samples, [], signal);
     if (used.files.length < MAX_FILES) return { ...contents, ...used, wholeFolder: false };
-    throw new SaveError("too_many_files", `This project uses ${used.files.length} samples: a version can hold ${MAX_FILES} files.`);
+    throw new SaveError("too_many_files", `Ce projet utilise ${used.files.length} samples : une version peut contenir ${MAX_FILES} fichiers.`);
 }
 
 /** What the project says it uses. A project that can't be read is saved all the same, whatever the reason. */
@@ -83,11 +83,11 @@ async function readContents({ daw, projectCopy, documents }: CollectRequest, fol
     try {
         const { dawVersion, samples } = await daw.samples.readProject({ project: await readFile(projectCopy), folder, documents });
         if (samples.length <= MAX_REFERENCES) return { dawVersion, samples, unread: null };
-        return { dawVersion, samples: [], unread: `The project uses more than ${MAX_REFERENCES} samples.` };
+        return { dawVersion, samples: [], unread: `Le projet utilise plus de ${MAX_REFERENCES} samples.` };
     } catch (error) {
         if (error instanceof ProjectReadError) return { dawVersion: null, samples: [], unread: error.message };
         console.error("Couldn't look for the project's samples:", error);
-        return { dawVersion: null, samples: [], unread: "StemHub couldn't read this project." };
+        return { dawVersion: null, samples: [], unread: "StemHub n’a pas pu lire ce projet." };
     }
 }
 

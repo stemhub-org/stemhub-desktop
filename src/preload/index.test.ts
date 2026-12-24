@@ -109,9 +109,9 @@ it("opens this computer's settings to their page", async () => {
 });
 
 it("opens the app's updates and its log to the settings", async () => {
-    electron.ipcRenderer.invoke.mockResolvedValueOnce(null).mockResolvedValueOnce("StemHub is up to date.");
+    electron.ipcRenderer.invoke.mockResolvedValueOnce(null).mockResolvedValueOnce("StemHub est à jour.");
     expect(await updates.read()).toBeNull();
-    expect(await updates.check()).toBe("StemHub is up to date.");
+    expect(await updates.check()).toBe("StemHub est à jour.");
     expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[UPDATES_CHANNELS.read], [UPDATES_CHANNELS.check]]);
     updates.install();
     settings.showLog();

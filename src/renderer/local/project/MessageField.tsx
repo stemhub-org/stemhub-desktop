@@ -34,9 +34,9 @@ export function MessageField({ label, message, onWriting, onSave, onClose }: Pro
         <form onSubmit={(event) => void save(event)} onKeyDown={(event) => event.key === "Escape" && onClose?.()} className="flex flex-col gap-2">
             <div className="flex flex-wrap items-start gap-2.5">
                 <Input
-                    aria-label={`Message of ${label}`}
+                    aria-label={`Message de ${label}`}
                     aria-describedby={problem === null ? undefined : "message-problem"}
-                    placeholder={`Add a message to ${label}, e.g. 808 slide on the drop`}
+                    placeholder={"Ajoute un message, ex. slide de 808 sur le drop"}
                     value={draft}
                     maxLength={MAX_MESSAGE_LENGTH}
                     readOnly={isSending}
@@ -47,9 +47,9 @@ export function MessageField({ label, message, onWriting, onSave, onClose }: Pro
                     className="min-w-48 flex-1"
                 />
                 <Button type="submit" variant="secondary" loading={isSending} disabled={!onClose && next === ""}>
-                    {onClose ? "Save" : "Add message"}
+                    {onClose ? "Enregistrer" : "Ajouter"}
                 </Button>
-                {onClose && <Button variant="ghost" onClick={onClose}>Cancel</Button>}
+                {onClose && <Button variant="ghost" onClick={onClose}>Annuler</Button>}
             </div>
             {problem !== null && <p id="message-problem" role="alert" className="text-sm text-signal-text">{problem}</p>}
         </form>

@@ -27,6 +27,8 @@ export const rendererAliases = [
 export const rendererDedupe = [
     "react",
     "react-dom",
+    "@fontsource-variable/geist",
+    "@fontsource/instrument-serif",
     "@tanstack/react-query",
     "@zxcvbn-ts/core",
     "@zxcvbn-ts/language-common",

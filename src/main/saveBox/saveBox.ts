@@ -76,8 +76,8 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave, isFi
     const fromApp = ({ senderFrame }: BoxEvent) => senderFrame !== null && isAppUrl(senderFrame.url, appOrigin);
     ipc.handle(SAVE_BOX_CHANNELS.read, (event) => (fromApp(event) ? version : null));
     ipc.handle(SAVE_BOX_CHANNELS.addMessage, async (event, versionId, message) => {
-        if (!fromApp(event) || typeof message !== "string" || message.length > MAX_MESSAGE_LENGTH) return "This message can't be added.";
-        if (!version || versionId !== version.versionId) return "This version is no longer the one shown.";
+        if (!fromApp(event) || typeof message !== "string" || message.length > MAX_MESSAGE_LENGTH) return "Ce message ne peut pas être ajouté.";
+        if (!version || versionId !== version.versionId) return "Cette version n’est plus celle affichée.";
         try {
             await core.setMessage(version.versionId, message);
             window?.blur();
@@ -85,7 +85,7 @@ export function serveSaveBox({ ipc, appOrigin, openWindow, core, afterSave, isFi
         } catch (error) {
             if (error instanceof ApiError) return error.message;
             console.error("Couldn't add a message:", error);
-            return "Something went wrong. Try again.";
+            return "Un problème est survenu. Réessaie.";
         }
     });
     ipc.on(SAVE_BOX_CHANNELS.resize, (event, height) => {

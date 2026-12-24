@@ -64,11 +64,11 @@ export function serveUpdates({ ipc, appOrigin, send, updater, system, installsIt
             const result = await updater.checkForUpdates();
             // Its failure is told by "error" too.
             result?.downloadPromise?.catch(() => undefined);
-            if (!result) return "Only an installed app looks for updates.";
-            if (!result.isUpdateAvailable) return "StemHub is up to date.";
-            return update ? null : `StemHub ${result.updateInfo?.version ?? ""} is downloading. It will show here once ready.`;
+            if (!result) return "Seule l’app installée cherche les mises à jour.";
+            if (!result.isUpdateAvailable) return "StemHub est à jour.";
+            return update ? null : `StemHub ${result.updateInfo?.version ?? ""} se télécharge. Il s’affichera ici une fois prêt.`;
         } catch {
-            return "Couldn't look for updates. Check your connection and try again.";
+            return "Impossible de chercher une mise à jour. Vérifie ta connexion, puis réessaie.";
         }
     };
     const install = () => {

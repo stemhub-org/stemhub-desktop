@@ -266,7 +266,7 @@ export class AutoSave {
         const isTheirs = (id: string) => wantedBy !== null && wantedBy !== id;
         const account = knownAccount();
         if (account !== null && isTheirs(account)) return this.leave(file);
-        if (isReady?.() === false) throw new ApiError("network", "StemHub is still getting ready.", { retryable: true });
+        if (isReady?.() === false) throw new ApiError("network", "StemHub se prépare encore.", { retryable: true });
         const unknown = { file, sha256: await sha256OfFile(file) };
         // A file never goes on with another user's project.
         const copiesOf = (id: string) => workingCopies.list().filter(({ account }) => account === id);
@@ -354,10 +354,10 @@ export class AutoSave {
         const isUnplugged = isGone && this.itemOf(file).wantedBy !== null && (await isMissing(driveOf(file)));
         // Renamed or deleted: under its new name, it is another file.
         if (isGone && !isUnplugged) return void this.forget(file);
-        const error = isUnplugged ? new SaveError("project_unreadable", `Its drive "${driveName(file) ?? ""}" isn't plugged in.`) : cause;
+        const error = isUnplugged ? new SaveError("project_unreadable", `Son disque « ${driveName(file) ?? ""} » n’est pas branché.`) : cause;
         const isExpected = error instanceof ApiError || error instanceof SaveError;
         if (!isExpected) console.error(`Couldn't save ${file}:`, error);
-        const problem = isExpected ? error.message : "Something went wrong while saving this project.";
+        const problem = isExpected ? error.message : "Un problème est survenu pendant l’enregistrement de ce projet.";
         this.put(file, { problem });
         this.notify();
         const canRetry = error instanceof ApiError ? error.retryable : error instanceof SaveError && error.kind === "project_unreadable";

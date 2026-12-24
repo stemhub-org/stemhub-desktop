@@ -18,19 +18,19 @@ const MAX_LENGTH_BYTES = 5;
 /** Far above any project (the largest seen has 20,000): a file made to fill the memory. */
 const MAX_EVENTS = 1_000_000;
 
-const unreadable = (why: string) => new ProjectReadError(`This FL Studio project can't be read: ${why}.`);
+const unreadable = (why: string) => new ProjectReadError(`Ce projet FL Studio ne peut pas être lu : ${why}.`);
 
 /** Every event of a project file, in order. */
 export function readEvents(project: Uint8Array): FlpEvent[] {
     const bytes = viewOf(project);
     if (bytes.length < HEADER_BYTES || bytes.toString("latin1", 0, 4) !== "FLhd" || bytes.toString("latin1", 14, 18) !== "FLdt") {
-        throw unreadable("it isn't an FL Studio project file");
+        throw unreadable("ce n’est pas un fichier projet FL Studio");
     }
-    if (bytes.readUInt32LE(4) !== 6) throw unreadable("its header is not one FL Studio writes");
-    if (bytes.readUInt32LE(DATA_LENGTH_OFFSET) !== bytes.length - HEADER_BYTES) throw unreadable("the file is cut short or damaged");
+    if (bytes.readUInt32LE(4) !== 6) throw unreadable("son en-tête n’est pas celui de FL Studio");
+    if (bytes.readUInt32LE(DATA_LENGTH_OFFSET) !== bytes.length - HEADER_BYTES) throw unreadable("le fichier est incomplet ou abîmé");
     const events: FlpEvent[] = [];
     for (let position = HEADER_BYTES; position < bytes.length; ) {
-        if (events.length === MAX_EVENTS) throw unreadable("it has too many events");
+        if (events.length === MAX_EVENTS) throw unreadable("il contient trop d’éléments");
         const event = readEvent(bytes, position);
         events.push(event);
         position = event.end;
@@ -42,14 +42,14 @@ function readEvent(bytes: Buffer, start: number): FlpEvent {
     let id = bytes[start]!;
     let position = start + 1;
     if (id === LONG_ID) {
-        if (position + 4 > bytes.length) throw unreadable("an event runs past the end of the file");
+        if (position + 4 > bytes.length) throw unreadable("un élément dépasse la fin du fichier");
         id = bytes.readUInt32LE(position);
-        if (id < 256) throw unreadable("an event has no valid id");
+        if (id < 256) throw unreadable("un élément n’a pas d’identifiant valide");
         position += 4;
     }
     let size = payloadSize(id);
     if (size === null) [size, position] = readLength(bytes, position);
-    if (position + size > bytes.length) throw unreadable("an event runs past the end of the file");
+    if (position + size > bytes.length) throw unreadable("un élément dépasse la fin du fichier");
     return { id, start, payloadStart: position, end: position + size };
 }
 
@@ -77,7 +77,7 @@ function readLength(bytes: Buffer, start: number): [length: number, next: number
         length += (byte & 0x7f) * 128 ** index;
         if (byte < 0x80) return [length, start + index + 1];
     }
-    throw unreadable("an event has no valid length");
+    throw unreadable("un élément n’a pas de longueur valide");
 }
 
 function writeLength(length: number): Buffer {

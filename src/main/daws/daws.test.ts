@@ -44,15 +44,15 @@ describe("openProject", () => {
     });
 
     it("says what to do when the DAW doesn't open", async () => {
-        await expect(openProject("/a/Song.flp", async () => "No application")).rejects.toThrow(/FL Studio.*installed/);
+        await expect(openProject("/a/Song.flp", async () => "No application")).rejects.toThrow(/FL Studio.*installé/);
     });
 
     it("opens nothing else", async () => {
         const openPath = vi.fn(async () => "");
-        await expect(openProject("/a/setup.command", openPath)).rejects.toThrow("not a project");
+        await expect(openProject("/a/setup.command", openPath)).rejects.toThrow("ne peut pas ouvrir ce fichier");
         const folder = join(mkdtempSync(join(tmpdir(), "stemhub-daws-")), "Song.flp");
         mkdirSync(folder);
-        await expect(openProject(folder, openPath)).rejects.toThrow("not a project");
+        await expect(openProject(folder, openPath)).rejects.toThrow("ne peut pas ouvrir ce fichier");
         rmSync(dirname(folder), { recursive: true });
         expect(openPath).not.toHaveBeenCalled();
     });

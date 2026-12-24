@@ -120,7 +120,7 @@ async function fill(folder: NewFolder, files: VersionFiles, request: RestoreRequ
 /** Where a file of the version goes. Its path was checked; this is what guarantees nothing is written elsewhere. */
 function placeIn(folder: string, path: string): string {
     const file = join(folder, ...path.split("/"));
-    if (file === folder || !isInside(file, folder)) throw new RestoreError("no_files", "This version has a file outside its folder, so it can't be restored.");
+    if (file === folder || !isInside(file, folder)) throw new RestoreError("no_files", "Cette version a un fichier en dehors de son dossier : elle ne peut pas être restaurée.");
     return file;
 }
 
@@ -144,7 +144,7 @@ async function checkSpace(folder: string, files: readonly ManifestFile[], local:
     if (needed > free) throw diskFull();
 }
 
-const diskFull = (cause?: unknown) => new RestoreError("disk_full", "There isn't enough space on this disk to restore the version. Free some space and try again.", { cause });
+const diskFull = (cause?: unknown) => new RestoreError("disk_full", "Il n’y a pas assez de place sur ce disque pour restaurer la version. Libère de la place, puis réessaie.", { cause });
 
 /** Puts the version's files in the new folder, each content downloaded at most once. */
 class FileFetcher {

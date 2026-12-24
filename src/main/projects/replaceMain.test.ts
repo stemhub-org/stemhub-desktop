@@ -32,7 +32,7 @@ beforeEach(async () => {
 it("gives main the branch's last version, and the files that hold it go on there", async () => {
     await replace({}, [copy("/Song.flp"), copy("/old.flp", { version_id: first }), copy("/listen.flp", { listen_only: true }), copy("/main.flp", { branch_id: MAIN }), copy("/other.flp", { project_id: randomUUID() })]);
     expect(onMain()).toMatchObject([{ version_id: first }, { manifest: "ideas", from: last, parent_version_id: first }]);
-    expect(server.createPullRequest).toHaveBeenCalledExactlyOnceWith(PROJECT, { source: ideas, target: MAIN, title: "Replace main with drop ideas" });
+    expect(server.createPullRequest).toHaveBeenCalledExactlyOnceWith(PROJECT, { source: ideas, target: MAIN, title: "Remplacer le mix original par drop ideas" });
     expect(move).toHaveBeenCalledExactlyOnceWith("/Song.flp", last, MAIN, onMain()[1]!.version_id);
     expect(server.headOf(ideas)).toBe(last);
 });
@@ -43,7 +43,7 @@ it("doesn't do it twice when the answer was lost", async () => {
         await accept(...asked);
         throw networkError("cut");
     });
-    await expect(replace()).rejects.toThrow("Can't reach");
+    await expect(replace()).rejects.toThrow("ne répond pas");
     expect(server.closePullRequest).not.toHaveBeenCalled();
     await replace({}, [copy("/Song.flp")]);
     expect(onMain()).toHaveLength(2);
@@ -52,7 +52,7 @@ it("doesn't do it twice when the answer was lost", async () => {
 
 it("goes on with a proposal open already, its own or someone's", async () => {
     server.acceptPullRequest.mockRejectedValueOnce(networkError("cut"));
-    await expect(replace()).rejects.toThrow("Can't reach");
+    await expect(replace()).rejects.toThrow("ne répond pas");
     await replace();
     expect(statuses()).toEqual(["MERGED"]);
 });
@@ -61,14 +61,14 @@ it("leaves alone someone's proposal that can't be accepted anymore, and says so"
     const { id } = await server.createPullRequest(PROJECT, { source: ideas, target: MAIN, title: "Theirs" });
     server.proposals.set(id, { ...server.proposals.get(id)!, created_by: randomUUID() });
     const newer = server.push(MAIN);
-    await expect(replace({ mainVersionId: newer })).rejects.toThrow("A proposal of drop ideas for main is open already, and main changed since.");
+    await expect(replace({ mainVersionId: newer })).rejects.toThrow("Une proposition de la variante drop ideas est déjà ouverte, et le mix original a changé depuis.");
     expect(statuses()).toEqual(["OPEN"]);
     expect(onMain()).toHaveLength(2);
 });
 
 it("makes another one in place of its own, once main changed", async () => {
     server.acceptPullRequest.mockRejectedValueOnce(networkError("cut"));
-    await expect(replace()).rejects.toThrow("Can't reach");
+    await expect(replace()).rejects.toThrow("ne répond pas");
     await replace({ mainVersionId: server.push(MAIN) });
     expect(statuses()).toEqual(["CLOSED", "MERGED"]);
     expect(onMain()).toHaveLength(3);
@@ -76,7 +76,7 @@ it("makes another one in place of its own, once main changed", async () => {
 
 it("never replaces what the user didn't see", async () => {
     server.push(MAIN);
-    await expect(replace()).rejects.toThrow("Someone saved on main meanwhile.");
+    await expect(replace()).rejects.toThrow("Une version a été enregistrée sur le mix original entre-temps.");
     const newer = server.push(ideas);
     await expect(replace({ mainVersionId: server.headOf(MAIN) })).rejects.toThrow("The source branch has new versions");
     // Nothing is left open behind.
@@ -98,19 +98,19 @@ it("tells why it was refused, even when the proposal can't be closed", async () 
 it("waits for the versions not sent yet, and for a branch that is still there", async () => {
     for (const branch_id of [MAIN, ideas]) {
         queued = [{ save: { branch_id } } as QueuedSave];
-        await expect(replace()).rejects.toThrow("Some versions of drop ideas or main aren't on StemHub yet.");
+        await expect(replace()).rejects.toThrow("Des versions de la variante drop ideas ou du mix original ne sont pas encore sur StemHub.");
     }
     queued = [];
-    for (const wrong of [{ branchId: randomUUID() }, { mainId: randomUUID() }, { branchId: MAIN }]) await expect(replace(wrong)).rejects.toThrow("isn't in this project anymore");
+    for (const wrong of [{ branchId: randomUUID() }, { mainId: randomUUID() }, { branchId: MAIN }]) await expect(replace(wrong)).rejects.toThrow("plus dans ce projet");
     expect(server.createPullRequest).not.toHaveBeenCalled();
 });
 
 it("tells which files stay on the branch", async () => {
     move.mockResolvedValueOnce(false);
-    await expect(replace({}, [copy("/Song.flp"), copy("/Song_2.flp")])).rejects.toThrow("main is replaced, but Song.flp was saved meanwhile and stays on drop ideas.");
+    await expect(replace({}, [copy("/Song.flp"), copy("/Song_2.flp")])).rejects.toThrow("Le mix original est remplacé, mais Song.flp a été sauvegardé entre-temps et reste sur drop ideas.");
     expect(move).toHaveBeenCalledTimes(2);
     // Too many versions on main since to find the new one.
     last = server.push(ideas);
     server.listVersions.mockResolvedValue([]);
-    await expect(replace({ mainVersionId: server.headOf(MAIN) }, [copy("/Song.flp")])).rejects.toThrow("stays on drop ideas");
+    await expect(replace({ mainVersionId: server.headOf(MAIN) }, [copy("/Song.flp")])).rejects.toThrow("reste sur drop ideas");
 });

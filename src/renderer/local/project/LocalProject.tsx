@@ -1,5 +1,6 @@
 // A project of the user, with this computer's files: its branches, its versions, and what each one changed.
 import { useEffect, useRef, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { Zoom } from "@/app/projects/history/arrangement";
 import { ArrangementView, type HistoryLane, type HistoryVersion } from "@/app/projects/history/components/ArrangementView";
@@ -11,6 +12,8 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
 import { StatusLed } from "@/components/ui/StatusLed";
 import { errorMessage } from "@/lib/api";
+import { MAIN_BRANCH, variationCountLabel } from "@/lib/branchName";
+import { plural } from "@/lib/format";
 import { useCurrentUser } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { LocalProjects, ProjectCard, ProjectFile, ProjectState } from "../../../shared/projects";
@@ -24,6 +27,7 @@ import { WithSidebar } from "../WithSidebar";
 import { BranchMenu } from "./BranchMenu";
 import { FilesHere } from "./FilesHere";
 import { fileHolding, fileOn, fileToMove, isWorkedOn } from "./files";
+import { inText } from "../../../shared/branches";
 import { isStartGone, labelOf, lastOn, selectionOf, type Selection } from "./lanes";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { ReplaceMain } from "./ReplaceMain";
@@ -33,8 +37,8 @@ import { VersionDetail } from "./VersionDetail";
 import { WaitingVersions } from "./WaitingVersions";
 
 const ZOOMS = [
-    { value: "days", label: "Days" },
-    { value: "weeks", label: "Weeks" },
+    { value: "days", label: "Jours" },
+    { value: "weeks", label: "Semaines" },
 ] as const;
 
 /** Nothing to do about them that the page doesn't already offer. */
@@ -45,7 +49,7 @@ export function LocalProject() {
     const projects = useLocalProjects();
     return (
         <WithSidebar projects={projects} current={projectId}>
-            {projects ? <Project projectId={projectId} projects={projects} /> : <LoadingSteps label="Loading the project" />}
+            {projects ? <Project projectId={projectId} projects={projects} /> : <LoadingSteps label="Chargement du projet" />}
         </WithSidebar>
     );
 }
@@ -70,8 +74,8 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
     /** Whether it can be brought back now, or a branch made from it. */
     const isReady = (version: HistoryVersion | null): version is HistoryVersion => version !== null && whyNot(version) === null;
     const whyNot = (version: HistoryVersion): string | null => {
-        if (restoring !== null) return "Once the project is restored.";
-        return waiting.some(({ versionId }) => versionId === version.entry.version.id) ? `Once ${version.label} is on StemHub.` : null;
+        if (restoring !== null) return "Une fois le projet restauré.";
+        return waiting.some(({ versionId }) => versionId === version.entry.version.id) ? `Une fois ${version.label} sur StemHub.` : null;
     };
     const askRestore = (wanted: RestoreFor, what: "version" | "branch", id: string) => setAsked({ [what]: id, restore: wanted }, { replace: true });
     const restored = restoreAsked(asked, selection, last);
@@ -88,17 +92,17 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
     const { error: tell } = useToast();
     useEffect(() => {
         if (!isRefused) return;
-        tell("This project is being restored already. Wait for it to end, or cancel it.");
+        tell("Ce projet est déjà en cours de restauration. Attends la fin, ou annule-la.");
         setAsked((now) => without(now, "restore"), { replace: true });
     }, [isRefused, tell, setAsked]);
     useFollowedFile(projectId, card?.file ?? null, projects.files);
-    const name = history.name ?? card?.name ?? elsewhere?.name ?? "Project";
+    const name = history.name ?? card?.name ?? elsewhere?.name ?? "Projet";
     const problem = projects.problem ?? (history.lanes !== null && history.error ? errorMessage(history.error) : null);
 
     return (
-        <main className="flex flex-col gap-5">
-            <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-                <h1 className="min-w-0 font-display text-3xl leading-none font-extrabold tracking-[-0.02em] break-words uppercase lining-nums">{name}</h1>
+        <main className="app-page flex flex-col gap-5">
+            <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                <h1 className="project-title min-w-0">{name}</h1>
                 {selection && (
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <BranchMenu
@@ -111,8 +115,8 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                         />
                         <OpenButton selection={selection} files={files} act={act} />
                         {isReady(last) && isWorkedOn(files) && !fileOn(files, selection.lane.branch.id) && (
-                            <Button variant="secondary" size="sm" className="max-w-60" onClick={() => askRestore("switch", "branch", selection.lane.branch.id)}>
-                                <span className="truncate">Switch to {selection.lane.branch.name}</span>
+                            <Button variant="secondary" className="max-w-60" onClick={() => askRestore("switch", "branch", selection.lane.branch.id)}>
+                                <span className="truncate">Passer sur {inText(selection.lane.branch.name)}</span>
                             </Button>
                         )}
                         <ReplaceMain
@@ -133,7 +137,7 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
             <Notice state={restoring ?? card?.state ?? null} projectId={projectId} card={card} isChecked={projects.isChecked} act={act} onBranch={(id) => (lanes.some(({ branch }) => branch.id === id) ? () => pick("branch", id) : null)} />
             <History history={history} projectId={projectId} selection={selection} onPick={(id) => pick("version", id)} />
             <WaitingVersions versions={waiting} isShown={history.lanes === null} />
-            <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_21.25rem]">
+            <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_372px]">
                 <div className="min-w-0">{selection && <Selected history={history} selection={selection} files={files} onWriting={(id) => pick("version", id)} onRestore={isReady(shownVersion) ? (id) => askRestore("version", "version", id) : null} />}</div>
                 <div className="flex min-w-0 flex-col gap-5">
                     {selection?.lane.versions && selection.version && (
@@ -161,7 +165,7 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                     file={branching.file}
                     versionId={branching.version.entry.version.id}
                     versionLabel={labelOf(lanes, branching.version.entry.version.id) ?? branching.version.label}
-                    branchName={lanes.find(({ branch }) => branch.id === branching.file.branchId)?.branch.name ?? "main"}
+                    branchName={lanes.find(({ branch }) => branch.id === branching.file.branchId)?.branch.name ?? MAIN_BRANCH}
                     branchNames={lanes.map(({ branch }) => branch.name)}
                     onClose={() => setBranching(null)}
                     onMade={() => {
@@ -206,7 +210,7 @@ function restoreAsked(asked: URLSearchParams, selection: Selection | null, last:
 function nextOn(lanes: readonly HistoryLane[], { branchId, versionId, isListenOnly, isStopped }: ProjectFile): string | null {
     const lane = lanes.find(({ branch }) => branch.id === branchId);
     if (!lane?.versions || versionId === null || isListenOnly || isStopped) return null;
-    return lane.versions.some(({ entry }) => entry.version.id === versionId) ? null : lane.branch.name;
+    return lane.versions.some(({ entry }) => entry.version.id === versionId) ? null : inText(lane.branch.name);
 }
 
 interface OpenProps {
@@ -219,7 +223,7 @@ interface OpenProps {
 function OpenButton({ selection: { lane, version }, files, act }: OpenProps) {
     const here = version ? fileHolding(files, version.entry.version.id, lane.branch.id) : lane.versions && fileOn(files, lane.branch.id);
     if (!here?.dawName) return null;
-    return <ActionButton key={here.file} button={{ label: `Open in ${here.dawName}`, action: { type: "open", file: here.file }, variant: "secondary" }} act={act} />;
+    return <ActionButton key={here.file} button={{ label: `Ouvrir dans ${here.dawName}`, icon: <ExternalLink size={16} aria-hidden="true" />, action: { type: "open", file: here.file }, variant: "primary", size: "md" }} act={act} />;
 }
 
 interface NoticeProps {
@@ -242,36 +246,38 @@ function Notice({ state, projectId, card, isChecked, act, onBranch }: NoticeProp
     const buttons = face.buttons.filter(({ action }) => action.type !== "open" && action.type !== "stop");
     const showOther = state.kind === "own_branch" ? onBranch(state.fromId) : null;
     return (
-        <section aria-label="State" className={cn("flex flex-col items-start gap-3 border px-5 py-4", face.tone === "new" ? "border-slate" : "border-line")}>
+        <section aria-label="État" className={cn("flex flex-col items-start gap-3 border px-5 py-4", face.tone === "new" ? "border-slate" : "border-line")}>
             <StatusLed status={face.led} label={face.label} className={face.tone === "alert" ? "text-signal-text!" : undefined} />
             <StateBody face={{ ...face, buttons }} missingSamples={missingSamples} act={act} />
-            {showOther && state.kind === "own_branch" && <Button variant="secondary" size="sm" className="max-w-full" onClick={showOther}><span className="truncate">See {state.from}</span></Button>}
+            {showOther && state.kind === "own_branch" && <Button variant="secondary" size="sm" className="max-w-full" onClick={showOther}><span className="truncate">Voir {inText(state.from)}</span></Button>}
         </section>
     );
 }
 
-const countOf = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 function History({ history: { lanes, error, retry }, projectId, selection, onPick }: { history: ProjectHistory; projectId: string; selection: Selection | null; onPick: (versionId: string) => void }) {
     const [zoom, setZoom] = useState<Zoom>("days");
-    if (lanes === null) return error ? <ErrorState title="Couldn't load the history" error={error} onRetry={retry} /> : <LoadingSteps label="Loading the history" />;
+    if (lanes === null) return error ? <ErrorState title="Impossible de charger l’historique" error={error} onRetry={retry} /> : <LoadingSteps label="Chargement de l’historique" />;
     const versions = lanes.flatMap((lane) => lane.versions ?? []);
     const isLoading = lanes.some((lane) => !lane.versions);
     if (!isLoading && versions.length === 0) {
         return (
             <section className="flex flex-col items-start gap-2 border border-line p-6">
-                <p className="text-lg font-bold">No version yet</p>
-                <p className="text-sm text-foreground-muted">Save the project in its DAW: each save shows up here.</p>
+                <h2 className="text-lg">Pas encore de version</h2>
+                <p className="text-sm text-foreground-muted">Sauvegarde le projet dans ton logiciel : chaque sauvegarde apparaît ici.</p>
             </section>
         );
     }
     return (
         <div className="flex flex-col gap-3">
+            <div className="lanes">
+                <ArrangementView projectId={projectId} lanes={lanes as HistoryLane[]} zoom={zoom} selectedId={selection?.version?.entry.version.id ?? null} onSelect={onPick} />
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <StatusLed status="active" label={[countOf(lanes.length, "branch", "branches"), ...(isLoading ? [] : [countOf(versions.length, "version", "versions")]), "one per save"].join(" · ")} />
+                <p className="text-[13px] text-foreground-muted tabular-nums">
+                    {[variationCountLabel(lanes.map(({ branch }) => branch.name)), ...(isLoading ? [] : [plural(versions.length, "version")]), "une par sauvegarde"].join(" · ")}
+                </p>
                 <ChoiceChips legend="Zoom" hideLegend variant="joined" options={ZOOMS} value={zoom} onChange={setZoom} />
             </div>
-            <ArrangementView projectId={projectId} lanes={lanes as HistoryLane[]} zoom={zoom} selectedId={selection?.version?.entry.version.id ?? null} onSelect={onPick} />
         </div>
     );
 }
@@ -293,9 +299,9 @@ function Selected({ history: { lanes }, selection: { lane, version }, files, onW
         if (!versions || lanes!.every((other) => !other.versions?.length)) return null;
         const isOn = fileOn(files, branch.id) !== undefined;
         return (
-            <p className="border border-line px-6 py-5 text-sm text-foreground-muted">
-                No version on {branch.name} yet.{isOn && " Your next save makes its first."}
-                {!isOn && isStartGone(lanes!, lane) && " The version it starts from was deleted with its branch."}
+            <p className="card px-6 py-5 text-sm text-foreground-muted">
+                Pas encore de version sur {inText(branch.name)}.{isOn && " Ta prochaine sauvegarde crée la première."}
+                {!isOn && isStartGone(lanes!, lane) && " La version dont elle part a été supprimée avec sa variante."}
             </p>
         );
     }

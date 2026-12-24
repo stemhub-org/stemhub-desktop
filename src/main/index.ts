@@ -142,7 +142,7 @@ function serveLinks(session: Session): (link: string) => void {
         if (mainWindow) showWindow();
         void signIn.finish(target.code).then(({ isSignedIn, problem }) => {
             showWindow(isSignedIn ? "/" : undefined);
-            if (problem && mainWindow) void dialog.showMessageBox(mainWindow, { type: "warning", message: "You are not signed in yet", detail: problem });
+            if (problem && mainWindow) void dialog.showMessageBox(mainWindow, { type: "warning", message: "La connexion n’est pas terminée", detail: problem });
         });
     };
 }
@@ -174,9 +174,9 @@ async function choose(title: string, more: OpenDialogOptions): Promise<string | 
 const DIALOGS: Dialogs = {
     chooseFolder: (purpose) =>
         purpose === "projects"
-            ? choose("Choose the folder your projects are in", { buttonLabel: "Add folder", properties: ["openDirectory"] })
-            : choose("Choose where to restore the version", { buttonLabel: "Choose", properties: ["openDirectory", "createDirectory"] }),
-    chooseFile: ({ extensions, dawName }) => choose("Find the project file", { properties: ["openFile"], filters: [{ name: dawName, extensions: [...extensions] }] }),
+            ? choose("Choisis le dossier où sont tes projets", { buttonLabel: "Ajouter", properties: ["openDirectory"] })
+            : choose("Choisis où restaurer la version", { buttonLabel: "Choisir", properties: ["openDirectory", "createDirectory"] }),
+    chooseFile: ({ extensions, dawName }) => choose("Retrouve le fichier projet", { properties: ["openFile"], filters: [{ name: dawName, extensions: [...extensions] }] }),
 };
 
 /** The Local pages. */
@@ -380,9 +380,9 @@ function showWindow(path?: string): void {
 const askToMove = () =>
     dialog.showMessageBoxSync({
         type: "question",
-        message: "Move StemHub to your Applications folder?",
-        detail: "From here, it can't open links, start with your computer or update itself.",
-        buttons: ["Move to Applications", "Not now"],
+        message: "Déplacer StemHub dans ton dossier Applications ?",
+        detail: "D’ici, il ne peut pas ouvrir les liens, démarrer avec l’ordinateur ni se mettre à jour.",
+        buttons: ["Déplacer", "Pas maintenant"],
         defaultId: 0,
         cancelId: 1,
     }) === 0;
@@ -433,7 +433,7 @@ if (app.requestSingleInstanceLock()) {
     app.whenReady().then(start).catch((error: unknown) => {
         // Nothing may be on the screen yet.
         console.error("Couldn't start:", error);
-        dialog.showErrorBox("StemHub couldn't start", error instanceof Error ? error.message : String(error));
+        dialog.showErrorBox("StemHub n’a pas pu démarrer", error instanceof Error ? error.message : String(error));
         app.quit();
     });
 } else app.quit();

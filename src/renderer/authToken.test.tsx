@@ -22,9 +22,9 @@ it("hands the app the session of a sign-in on the web's login page", async () =>
     ));
     render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/login"] })} />);
     fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "producer@example.com" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "not-a-real-one" } });
+    fireEvent.change(screen.getByLabelText("Mot de passe"), { target: { value: "not-a-real-one" } });
     // Ticked in the app: auto-save needs the session.
-    expect(screen.getByLabelText<HTMLInputElement>("Remember me for 30 days").checked).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Rester connecté 30 jours").checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Se connecter" }));
     await waitFor(() => expect(window.stemhub.session.save).toHaveBeenCalledWith("from-login", true));
 });

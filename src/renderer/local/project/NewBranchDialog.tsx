@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { branchNameFrom, type ProjectFile } from "../../../shared/projects";
 import { BranchName, isNameFree, nameFrom } from "./BranchName";
+import { inText } from "../../../shared/branches";
 import { useToldAct } from "./useToldAct";
 
 interface Props {
     file: ProjectFile;
     versionId: string;
-    /** "V11 · main". */
+    /** "V11 · Mix original". */
     versionLabel: string;
     /** The one the file is on. */
     branchName: string;
@@ -38,20 +39,20 @@ export function NewBranchDialog({ file, versionId, versionLabel, branchName, bra
         <Dialog
             open
             onClose={close}
-            title="New branch"
+            title="Nouvelle variante"
             footer={
                 <>
-                    <Button variant="ghost" disabled={isMaking} onClick={close}>Cancel</Button>
-                    <Button icon={<GitBranch size={16} aria-hidden="true" />} loading={isMaking} disabled={!isNameFree(name, branchNames)} onClick={make}>Create</Button>
+                    <Button variant="ghost" disabled={isMaking} onClick={close}>Annuler</Button>
+                    <Button icon={<GitBranch size={16} aria-hidden="true" />} loading={isMaking} disabled={!isNameFree(name, branchNames)} onClick={make}>Créer</Button>
                 </>
             }
         >
             <div ref={body} className="flex flex-col gap-4">
-                <p className="text-sm break-words text-foreground-muted">Starts from {versionLabel}.</p>
+                <p className="text-sm break-words text-foreground-muted">Part de {versionLabel}.</p>
                 {/* once made, its name is taken: by itself */}
                 <BranchName name={name} names={isMaking ? [] : branchNames} onChange={setName} onDone={make} />
                 <p className="text-sm break-words text-foreground-muted">
-                    {file.name} stays where it is, in {file.folder}, and its next saves go on this branch. {branchName} stays as it is now.
+                    {file.name} reste où il est, dans {file.folder}, et ses prochaines sauvegardes vont sur cette variante. {inText(branchName, "Le")} reste tel quel.
                 </p>
                 {problem !== null && <p role="alert" className="text-sm break-words text-signal-text">{problem}</p>}
             </div>

@@ -11,7 +11,7 @@ export interface ReadProject {
     unread: string | null;
 }
 
-const UNREAD = "StemHub couldn't read this project.";
+const UNREAD = "StemHub n’a pas pu lire ce projet.";
 
 const reasonOf = (error: unknown): string => {
     if (error instanceof ProjectReadError) return error.message;

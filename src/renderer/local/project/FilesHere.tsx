@@ -6,7 +6,7 @@ import type { Act } from "../useAct";
 interface Props {
     projectId: string;
     files: readonly ProjectFile[];
-    /** "V3 · main", or null when it isn't known. */
+    /** "V3 · Mix original", or null when it isn't known. */
     versionOf: (versionId: string | null) => string | null;
     /** The name of the branch its next saves go on, when its version is on another. */
     nextOn: (file: ProjectFile) => string | null;
@@ -18,14 +18,14 @@ export function FilesHere({ projectId, files, versionOf, nextOn, act }: Props) {
     const isFollowed = files.some((file) => !file.isStopped && !file.isListenOnly);
     return (
         <section aria-labelledby="files-here" className="flex min-w-0 flex-col border border-line">
-            <h2 id="files-here" className="border-b border-line px-5 py-4 caps-label text-foreground-muted">On this computer</h2>
-            {files.length === 0 && <p className="px-5 py-4 text-sm text-foreground-muted">Not here yet. Restoring a version brings it, in a new folder.</p>}
+            <h2 id="files-here" className="border-b border-line px-5 py-4 caps-label text-foreground-muted">Sur cet ordinateur</h2>
+            {files.length === 0 && <p className="px-5 py-4 text-sm text-foreground-muted">Pas encore ici. Restaurer une version l’y met, dans un nouveau dossier.</p>}
             <ul className="max-h-80 overflow-y-auto">
                 {files.map((file) => <FileLine key={file.file} file={file} version={versionOf(file.versionId)} next={nextOn(file)} act={act} />)}
             </ul>
             {isFollowed && (
-                <div className="border-t border-line px-5 py-1.5" title="New saves won't get versions. Those on StemHub stay there.">
-                    <ActionButton button={{ label: "Stop versioning", action: { type: "stop", projectId }, variant: "ghost" }} act={act} />
+                <div className="border-t border-line px-2 py-1.5" title="Les nouvelles sauvegardes n’auront plus de versions. Celles sur StemHub y restent.">
+                    <ActionButton button={{ label: "Arrêter le suivi", action: { type: "stop", projectId }, variant: "ghost" }} act={act} />
                 </div>
             )}
         </section>
@@ -34,9 +34,9 @@ export function FilesHere({ projectId, files, versionOf, nextOn, act }: Props) {
 
 /** What the file holds. null while it isn't known. */
 function contentsOf({ versionId, isOther, isListenOnly }: ProjectFile, version: string | null): string | null {
-    if (versionId === null) return "No version yet";
-    if (isListenOnly) return version === null ? "Just to listen" : `${version} · just to listen`;
-    return version !== null && isOther ? `Changed since ${version}` : version;
+    if (versionId === null) return "Pas encore de version";
+    if (isListenOnly) return version === null ? "Juste à écouter" : `${version} · juste à écouter`;
+    return version !== null && isOther ? `Modifié depuis ${version}` : version;
 }
 
 function FileLine({ file: one, version, next, act }: { file: ProjectFile; version: string | null; next: string | null; act: Act }) {
@@ -44,15 +44,15 @@ function FileLine({ file: one, version, next, act }: { file: ProjectFile; versio
     return (
         <li title={file} className="flex items-center justify-between gap-3 border-b border-line px-5 py-2.5 last:border-b-0">
             <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-sm font-bold">{name}</span>
+                <span className="truncate text-sm font-[550]">{name}</span>
                 <span className="truncate text-xs text-foreground-muted">{folder}</span>
-                {isThere ? <span className="truncate text-xs text-foreground-muted">{contentsOf(one, version)}</span> : <StatusLed status="failed" label="Missing" className="text-signal-text!" />}
-                {isThere && next !== null && <span className="truncate text-xs text-foreground-muted">Next saves go on {next}</span>}
-                {isThere && missingSamples.length > 0 && <span title={missingSamples.join("\n")} className="text-xs text-signal-text">Samples may be missing</span>}
+                {isThere ? <span className="truncate text-xs text-foreground-muted">{contentsOf(one, version)}</span> : <StatusLed status="failed" label="Introuvable" className="text-signal-text!" />}
+                {isThere && next !== null && <span className="truncate text-xs text-foreground-muted">Prochaines sauvegardes sur {next}</span>}
+                {isThere && missingSamples.length > 0 && <span title={missingSamples.join("\n")} className="text-xs text-signal-text">Il manque peut-être des samples</span>}
             </div>
             {isThere
-                ? dawName !== null && <ActionButton key="open" button={{ label: "Open", action: { type: "open", file }, variant: "ghost" }} act={act} />
-                : <ActionButton key="locate" button={{ label: "Locate", action: { type: "locate", file }, variant: "ghost" }} act={act} />}
+                ? dawName !== null && <ActionButton key="open" button={{ label: "Ouvrir", action: { type: "open", file }, variant: "ghost" }} act={act} />
+                : <ActionButton key="locate" button={{ label: "Localiser", action: { type: "locate", file }, variant: "ghost" }} act={act} />}
         </li>
     );
 }

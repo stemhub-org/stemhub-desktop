@@ -1,3 +1,4 @@
+import { serverMessage } from "@/lib/serverMessages";
 import { z } from "zod";
 
 /**
@@ -53,16 +54,16 @@ export class ApiError extends Error {
 }
 
 export const networkError = (cause: unknown) =>
-    new ApiError("network", "Can't reach the StemHub server.", { retryable: true, cause });
+    new ApiError("network", "Le serveur StemHub ne répond pas.", { retryable: true, cause });
 
-export const signedOutError = (status = 0) => new ApiError("signed_out", "You are signed out. Log in again.", { status });
+export const signedOutError = (status = 0) => new ApiError("signed_out", "Ta session est terminée. Reconnecte-toi.", { status });
 
 /** An answer that isn't the API's: the API itself may be reached later. */
 export const foreignAnswerError = (status: number, cause?: unknown) =>
-    new ApiError("unexpected_answer", "Something other than the StemHub server answered.", { status, retryable: true, cause });
+    new ApiError("unexpected_answer", "Ce n’est pas le serveur StemHub qui a répondu.", { status, retryable: true, cause });
 
 export const fileUnreadableError = (cause: unknown) =>
-    new ApiError("file_unreadable", "The file changed or was moved while it was being uploaded.", { cause });
+    new ApiError("file_unreadable", "Le fichier a changé ou a été déplacé pendant l’envoi.", { cause });
 
 const RETRYABLE_STATUSES = [408, 425, 429];
 
@@ -85,16 +86,16 @@ export function answerError(status: number, body: string): ApiError {
     if (detail !== null && typeof detail === "object" && "error" in detail) {
         switch (detail.error) {
             case "outdated_save":
-                return new ApiError("outdated_save", "Someone saved a newer version on this branch.", { status, headVersionId: detail.head_version_id });
+                return new ApiError("outdated_save", "Une version plus récente existe sur cette variante.", { status, headVersionId: detail.head_version_id });
             case "missing_blobs":
-                return new ApiError("missing_files", "The server is missing files of this version.", { status, missing: detail.missing });
+                return new ApiError("missing_files", "Il manque des fichiers de cette version sur le serveur.", { status, missing: detail.missing });
             case "app_update_required":
-                return new ApiError("app_update_required", "This version of StemHub is too old. Update it to go on.", { status, minimumVersion: detail.minimum_version });
+                return new ApiError("app_update_required", "Cette version de StemHub est trop ancienne. Mets-la à jour pour continuer.", { status, minimumVersion: detail.minimum_version });
         }
     }
-    const message = Array.isArray(detail) ? detail.map(({ msg }) => msg).join("; ") : typeof detail === "string" ? detail : null;
-    if (status >= 500) return new ApiError("server", message ?? "The StemHub server had a problem.", { status, retryable: true });
-    return new ApiError("refused", message ?? `The StemHub server refused the request (${status}).`, {
+    const message = Array.isArray(detail) ? detail.map(({ msg }) => serverMessage(msg)).join(" ") : typeof detail === "string" ? serverMessage(detail) : null;
+    if (status >= 500) return new ApiError("server", message ?? "Le serveur StemHub a eu un problème.", { status, retryable: true });
+    return new ApiError("refused", message ?? `Le serveur StemHub a refusé la demande (${status}).`, {
         status,
         retryable: RETRYABLE_STATUSES.includes(status),
     });

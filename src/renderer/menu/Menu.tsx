@@ -1,20 +1,20 @@
 // The menu of the icon in the menu bar or the notification area.
 import { useEffect, type ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Settings } from "lucide-react";
 import { BrandFigure } from "@/app/components/BrandMark";
-import { FadersIcon } from "@/components/StudioIcons";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
-import { DeviceScreen } from "@/components/ui/DeviceScreen";
 import { StatusLed } from "@/components/ui/StatusLed";
 import { describeActivity } from "@/lib/activityText";
+import { plural } from "@/lib/format";
 import { formatTimeAgo } from "@/lib/time";
 import type { LastSave, MenuState } from "../../shared/menu";
+import { Switch } from "../Switch";
 import { timeOf } from "../timeOf";
 import { useReportedHeight } from "../useReportedHeight";
 import { useMenuState } from "./useMenuState";
 
-const nameOf = ({ number }: LastSave) => (number === null ? "this version" : `v${number}`);
+const nameOf = ({ number }: LastSave) => (number === null ? "cette version" : `v${number}`);
 
 export function Menu() {
     const state = useMenuState();
@@ -33,8 +33,8 @@ export function Menu() {
 
     return (
         // Scrolls on a screen too small for it.
-        <div className="max-h-screen overflow-y-auto">
-            <div ref={menu} className="border border-line bg-background text-foreground">
+        <div className="max-h-screen overflow-y-auto rounded-[18px]">
+            <div ref={menu} className="rounded-[18px] border border-line bg-(--surface) text-foreground">
                 <Header state={state} />
                 <Section>{isSignedIn ? <LastVersion state={state} /> : <SignedOut />}</Section>
                 {isSignedIn && activity !== null && activity.length > 0 && (
@@ -45,15 +45,15 @@ export function Menu() {
                 {update && (
                     <Section>
                         <Button variant="secondary" size="sm" className="w-full" onClick={() => window.menu.installUpdate()}>
-                            {update.isReady ? `Restart to update to ${update.version}` : `Download StemHub ${update.version}`}
+                            {update.isReady ? `Redémarrer pour installer ${update.version}` : `Télécharger StemHub ${update.version}`}
                         </Button>
                     </Section>
                 )}
-                <div className="flex flex-col p-2">
-                    <Choice label="Pause auto-save for 1 hour" isOn={pausedUntil !== null} onChange={window.menu.pause} />
-                    {opensAtLogin !== null && <Choice label="Open when the computer starts" isOn={opensAtLogin} onChange={window.menu.openAtLogin} />}
-                    <button type="button" onClick={() => window.menu.quit()} className="relative px-2 py-2.5 text-left text-[13px] leading-normal text-foreground-muted focus-corners hover:bg-foreground/5 hover:text-foreground">
-                        Quit StemHub
+                <div className="flex flex-col gap-3 px-5 pt-3.5 pb-4">
+                    <Switch label="Mettre en pause pendant 1 heure" isOn={pausedUntil !== null} onChange={window.menu.pause} />
+                    {opensAtLogin !== null && <Switch label="Ouvrir au démarrage de l’ordinateur" isOn={opensAtLogin} onChange={window.menu.openAtLogin} />}
+                    <button type="button" onClick={() => window.menu.quit()} className="self-start text-[13px] text-foreground-muted hover:text-foreground">
+                        Quitter StemHub
                     </button>
                 </div>
             </div>
@@ -62,25 +62,25 @@ export function Menu() {
 }
 
 function Section({ children }: { children: ReactNode }) {
-    return <div className="flex flex-col gap-3 border-b border-line p-4">{children}</div>;
+    return <div className="flex flex-col gap-3 border-b border-line px-5 py-4">{children}</div>;
 }
 
 function Header({ state: { isSignedIn, pausedUntil } }: { state: MenuState }) {
-    const label = !isSignedIn ? "Signed out" : pausedUntil !== null ? `Paused until ${timeOf(pausedUntil)}` : "Auto-save on";
+    const label = !isSignedIn ? "Connexion requise" : pausedUntil !== null ? `En pause jusqu’à ${timeOf(pausedUntil)}` : "Auto activé";
     return (
-        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3.5">
-            <button type="button" aria-label="Open StemHub" title="Open StemHub" onClick={() => window.menu.open({ page: "home" })} className="relative shrink-0 focus-corners">
-                <BrandFigure className="h-5 w-4" />
+        <div className="flex items-center gap-3 border-b border-line px-5 py-4">
+            <button type="button" aria-label="Ouvrir StemHub" title="Ouvrir StemHub" onClick={() => window.menu.open({ page: "home" })} className="shrink-0">
+                <BrandFigure className="h-5 w-auto" />
             </button>
             <StatusLed status={isSignedIn && pausedUntil === null ? "active" : "idle"} label={label} className="flex-1" />
             <button
                 type="button"
-                aria-label="Settings"
-                title="Settings"
+                aria-label="Réglages"
+                title="Réglages"
                 onClick={() => window.menu.open({ page: "settings" })}
-                className="relative shrink-0 text-foreground-muted focus-corners hover:text-foreground"
+                className="shrink-0 hover:text-foreground-muted"
             >
-                <FadersIcon className="size-4" />
+                <Settings size={16} aria-hidden="true" />
             </button>
         </div>
     );
@@ -89,15 +89,13 @@ function Header({ state: { isSignedIn, pausedUntil } }: { state: MenuState }) {
 function SignedOut() {
     return (
         <>
-            <p className="text-[13px] leading-normal">Sign in to save versions on StemHub.</p>
+            <p className="text-[13px] leading-normal">Connecte-toi pour enregistrer tes versions sur StemHub.</p>
             <Button variant="secondary" size="sm" className="w-full" onClick={() => window.menu.open({ page: "home" })}>
-                Sign in
+                Se connecter
             </Button>
         </>
     );
 }
-
-const versions = (count: number) => (count === 1 ? "1 version" : `${count} versions`);
 
 /** What is late, and why. */
 function Late({ state: { waiting, refused, notSaved } }: { state: MenuState }) {
@@ -105,17 +103,17 @@ function Late({ state: { waiting, refused, notSaved } }: { state: MenuState }) {
         <>
             {waiting.count > 0 && (
                 <p className="text-xs text-foreground-muted">
-                    {versions(waiting.count)} waiting to be sent. {waiting.problem}
+                    {plural(waiting.count, "version")} en attente d’envoi. {waiting.problem}
                 </p>
             )}
             {refused.count > 0 && (
                 <p className="text-xs text-signal-text">
-                    {versions(refused.count)} not sent, kept on this computer. {refused.problem ?? "Some samples come from outside the project's folder."}
+                    {plural(refused.count, "version non envoyée, gardée", "versions non envoyées, gardées")} sur cet ordinateur. {refused.problem ?? "Des samples viennent d’en dehors du dossier du projet."}
                 </p>
             )}
             {notSaved.map(({ fileName, problem }, index) => (
                 <p key={index} className="text-xs text-signal-text">
-                    {fileName} isn't saved yet. {problem}
+                    {fileName} n’a pas encore de version. {problem}
                 </p>
             ))}
         </>
@@ -127,26 +125,25 @@ function LastVersion({ state }: { state: MenuState }) {
     if (!lastSave) {
         return (
             <>
-                <p className="text-[13px] leading-normal text-foreground-muted">Save a project in your DAW: StemHub makes a version of it.</p>
+                <p className="text-[13px] leading-normal text-foreground-muted">Sauvegarde un projet dans ton logiciel : StemHub en fait une version.</p>
                 <Late state={state} />
             </>
         );
     }
-    const label = lastSave.number === null ? "Saved" : `v${lastSave.number} saved`;
+    const label = lastSave.number === null ? "Version enregistrée" : `v${lastSave.number} enregistrée`;
     return (
         <>
-            <p className="caps-label text-foreground-muted">Last save in {lastSave.dawName}</p>
-            <p className="truncate font-display text-2xl leading-none font-extrabold tracking-[-0.02em] uppercase" title={lastSave.projectName}>
+            <p className="caps-label text-foreground-muted">Dernière sauvegarde dans {lastSave.dawName}</p>
+            <p className="truncate text-2xl leading-tight font-[520] tracking-[-0.045em]" title={lastSave.projectName}>
                 {lastSave.projectName}
             </p>
-            <DeviceScreen
-                className="px-3! py-2.5!"
-                status={`${label} ${lastSave.isSent ? "automatically" : "on this computer"}`}
-                meta={timeOf(lastSave.savedAt)}
-            />
+            <p className="flex items-center justify-between gap-3 rounded-[9px] bg-background-secondary px-3.5 py-2 text-[13px]">
+                <span className="font-[550]">{label} {lastSave.isSent ? "automatiquement" : "sur cet ordinateur"}</span>
+                <span className="text-xs text-foreground-muted tabular-nums">{timeOf(lastSave.savedAt)}</span>
+            </p>
             <Late state={state} />
-            <Button variant="secondary" size="sm" className="w-full" onClick={() => window.menu.writeMessage()}>
-                {lastSave.message === null ? `Add a message to ${nameOf(lastSave)}` : `Change the message of ${nameOf(lastSave)}`}
+            <Button className="w-full" onClick={() => window.menu.writeMessage()}>
+                {lastSave.message === null ? `Ajouter un message à ${nameOf(lastSave)}` : `Modifier le message de ${nameOf(lastSave)}`}
             </Button>
         </>
     );
@@ -155,49 +152,31 @@ function LastVersion({ state }: { state: MenuState }) {
 function Activity({ activity }: { activity: NonNullable<MenuState["activity"]> }) {
     return (
         <>
-            <p className="caps-label text-foreground-muted">Activity</p>
+            <p className="caps-label text-foreground-muted">Activité</p>
             <ul className="-mx-2 flex flex-col">
                 {activity.map(({ item, projectId, projectName }) => (
                     <li key={item.id} className="flex items-center gap-2 pr-2">
                         <button
                             type="button"
                             onClick={() => window.menu.open({ page: "project", projectId })}
-                            className="relative flex min-w-0 flex-1 items-center gap-3 px-2 py-1.5 text-left focus-corners hover:bg-foreground/5"
+                            className="flex min-w-0 flex-1 items-center gap-3 rounded-[10px]! px-2 py-1.5 text-left hover:bg-foreground/5"
                         >
-                            <Avatar alt="" name={item.actor?.username} className="size-7" />
+                            <Avatar alt="" name={item.actor?.username} className="size-8 rounded-full object-cover" />
                             <span className="min-w-0 flex-1">
-                                <span className="block truncate text-[13px] leading-normal">{describeActivity(item).title}</span>
+                                <span className="line-clamp-2 text-[13px] leading-normal">{describeActivity(item).title}</span>
                                 <span className="block truncate text-xs text-foreground-muted">
                                     {projectName} · {formatTimeAgo(item.occurred_at)}
                                 </span>
                             </span>
                         </button>
                         {item.type === "version_saved" && item.version && (
-                            <Button variant="secondary" size="sm" aria-label={`Restore the version ${item.actor?.username ?? "someone"} saved in ${projectName}`} onClick={() => window.menu.open({ page: "restore", projectId, versionId: item.version!.id })}>
-                                Restore
+                            <Button variant="secondary" size="sm" aria-label={`Restaurer la version enregistrée par ${item.actor?.username ?? "quelqu’un"} dans ${projectName}`} onClick={() => window.menu.open({ page: "restore", projectId, versionId: item.version!.id })}>
+                                Restaurer
                             </Button>
                         )}
                     </li>
                 ))}
             </ul>
         </>
-    );
-}
-
-/** A line with its box on the right. */
-function Choice({ label, isOn, onChange }: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }) {
-    return (
-        <button
-            type="button"
-            role="checkbox"
-            aria-checked={isOn}
-            onClick={() => onChange(!isOn)}
-            className="group relative flex items-center justify-between px-2 py-2.5 text-left text-[13px] leading-normal focus-corners hover:bg-foreground/5"
-        >
-            {label}
-            <span aria-hidden="true" className="flex size-4 items-center justify-center border-[1.5px] border-line text-background group-aria-checked:border-foreground group-aria-checked:bg-foreground">
-                {isOn && <Check size={12} strokeWidth={3} />}
-            </span>
-        </button>
     );
 }

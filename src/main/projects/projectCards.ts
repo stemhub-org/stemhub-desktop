@@ -130,7 +130,7 @@ function stateOf(main: WorkingCopy, copies: readonly WorkingCopy[], known: Known
 function refusedIn(queued: readonly QueuedSave[]): ProjectState | null {
     for (const { save, state, problem } of queued) {
         const { version_id: versionId } = save.version;
-        if (state === "failed") return { kind: "refused", versionId, problem: problem ?? "StemHub refused this version." };
+        if (state === "failed") return { kind: "refused", versionId, problem: problem ?? "StemHub a refusé cette version." };
         if (state === "needs_approval") return { kind: "needs_approval", versionId, samples: save.outside.map(({ path, source }) => ({ name: path.split("/").at(-1)!, source })) };
     }
     return null;

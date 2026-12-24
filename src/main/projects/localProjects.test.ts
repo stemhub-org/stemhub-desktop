@@ -109,17 +109,17 @@ describe("the projects of this computer", () => {
         await link("Projects/Song.flp");
         expect((await projects.read()).isChecked).toBe(false);
         server.listProjects.mockRejectedValueOnce(networkError("cut"));
-        expect(await read()).toMatchObject({ isChecked: true, problem: "Can't reach the StemHub server.", cards: [{ name: "Song", state: { kind: "unchecked" } }] });
+        expect(await read()).toMatchObject({ isChecked: true, problem: "Le serveur StemHub ne répond pas.", cards: [{ name: "Song", state: { kind: "unchecked" } }] });
         await projects.refresh();
         server.listVersions.mockRejectedValueOnce(networkError("cut"));
-        expect(await read()).toMatchObject({ problem: "Can't reach the StemHub server.", cards: [{ name: "Night Drive", state: { kind: "up_to_date" } }] });
+        expect(await read()).toMatchObject({ problem: "Le serveur StemHub ne répond pas.", cards: [{ name: "Night Drive", state: { kind: "up_to_date" } }] });
         server.listVersions.mockRejectedValueOnce(new ApiError("server", "down", { status: 500 }));
         expect(await read()).toMatchObject({ problem: null, cards: [{ state: { kind: "up_to_date" } }] });
         server.listVersions.mockRejectedValueOnce(new ApiError("refused", "Branch not found", { status: 404 }));
         expect(await read()).toMatchObject({ problem: null, cards: [{ state: { kind: "branch_gone" } }] });
         const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
         server.listProjects.mockRejectedValueOnce(new TypeError("a bug"));
-        expect((await read()).problem).toMatch(/went wrong/);
+        expect((await read()).problem).toMatch(/problème est survenu/);
         expect(logged).toHaveBeenCalledOnce();
         logged.mockRestore();
     });
@@ -203,7 +203,7 @@ describe("the projects of this computer", () => {
         await link("Projects/Song.flp");
         account = null;
         expect(await projects.read()).toEqual({ cards: [], elsewhere: [], files: [], waiting: [], messages: {}, folders: [], isChecked: false, problem: null });
-        expect(await act({ type: "stop", projectId: PROJECT })).toMatch(/signed out/);
+        expect(await act({ type: "stop", projectId: PROJECT })).toMatch(/session est terminée/);
     });
 });
 
@@ -213,9 +213,9 @@ describe("what the user can do", () => {
         expect(await act({ type: "open", file })).toBeNull();
         expect(openPath).toHaveBeenCalledExactlyOnceWith(file);
         openPath.mockResolvedValueOnce("no app");
-        expect(await act({ type: "open", file })).toMatch(/FL Studio didn't open/);
+        expect(await act({ type: "open", file })).toMatch(/FL Studio n’a pas ouvert/);
         const theirs = await link("Projects/Theirs.flp", { account: MAYA });
-        for (const other of [theirs, write("Projects/Unknown.flp")]) expect(await act({ type: "open", file: other })).toMatch(/doesn't know/);
+        for (const other of [theirs, write("Projects/Unknown.flp")]) expect(await act({ type: "open", file: other })).toMatch(/ne connaît plus/);
         expect(openPath).toHaveBeenCalledTimes(2);
     });
 
@@ -245,9 +245,9 @@ describe("what the user can do", () => {
         }
         // Sent while they were deciding.
         queue.discard.mockResolvedValue(false);
-        expect(await act({ type: "discard", versionId: mine })).toMatch(/too late.*may already be on StemHub/);
+        expect(await act({ type: "discard", versionId: mine })).toMatch(/Trop tard.*peut-être déjà sur StemHub/);
         queued = [];
-        expect(await act({ type: "discard", versionId: mine })).toMatch(/too late/);
+        expect(await act({ type: "discard", versionId: mine })).toMatch(/Trop tard/);
         await act({ type: "answer", file: "/a.flp", projectId: null });
         expect(autoSave.answer).toHaveBeenCalledExactlyOnceWith("/a.flp", null);
     });
@@ -257,13 +257,13 @@ describe("what the user can do", () => {
         dialogs.chooseFile.mockResolvedValueOnce(null);
         expect(await act({ type: "locate", file })).toBeNull();
         dialogs.chooseFile.mockResolvedValueOnce(write("Notes.txt"));
-        expect(await act({ type: "locate", file })).toBe("Choose a .flp file.");
+        expect(await act({ type: "locate", file })).toBe("Choisis un fichier .flp.");
         const other = write("Projects/Other.flp");
         await link("Projects/Other.flp", { project_id: randomUUID() });
         dialogs.chooseFile.mockResolvedValueOnce(other);
-        expect(await act({ type: "locate", file })).toMatch(/Other.flp already belongs/);
+        expect(await act({ type: "locate", file })).toMatch(/Other.flp appartient déjà/);
         dialogs.chooseFile.mockResolvedValueOnce(await link("Projects/Theirs.flp", { account: MAYA }));
-        expect(await act({ type: "locate", file })).toMatch(/Theirs.flp already belongs/);
+        expect(await act({ type: "locate", file })).toMatch(/Theirs.flp appartient déjà/);
         const moved = write("Music/Song.FLP");
         dialogs.chooseFile.mockResolvedValueOnce(moved);
         expect(await act({ type: "locate", file })).toBeNull();
@@ -275,7 +275,7 @@ describe("what the user can do", () => {
     });
 
     it("have seen that their versions go on a branch of their own", async () => {
-        const split_from = { branch_id: MAIN, branch_name: "main", name: "main 2026-12-22 14.05" };
+        const split_from = { branch_id: MAIN, branch_name: "main", name: "variante 2026-12-22 14.05" };
         const file = await link("Projects/Song.flp", { split_from });
         const theirs = await link("Projects/Theirs.flp", { split_from, account: MAYA });
         await act({ type: "seen_own_branch", projectId: PROJECT });
@@ -308,7 +308,7 @@ describe("what the user can do", () => {
 
         it("only one, when it is asked twice or a first try was cut", async () => {
             server.listBranches.mockRejectedValueOnce(networkError("cut"));
-            expect(await make(file)).toMatch(/reach/);
+            expect(await make(file)).toMatch(/ne répond pas/);
             expect(queue.moveToProject).not.toHaveBeenCalled();
             expect(await Promise.all([make(file), make(file)])).toEqual([null, null]);
             expect(made()).toHaveLength(1);
@@ -317,20 +317,20 @@ describe("what the user can do", () => {
 
         it("not with more lost than the user was told", async () => {
             queue.moveToProject.mockResolvedValueOnce(false);
-            expect(await make(file)).toMatch(/saved meanwhile/);
+            expect(await make(file)).toMatch(/sauvegardé entre-temps/);
             expect(queue.save).not.toHaveBeenCalled();
             expect(await make(file, 1)).toBeNull();
             expect(made()).toHaveLength(1);
         });
 
         it("not when it is back, when its file is missing or has no versions, or for another user", async () => {
-            expect(await make(await link("Projects/Old.flp", { project_id: GONE }))).toMatch(/Old.flp isn't there/);
+            expect(await make(await link("Projects/Old.flp", { project_id: GONE }))).toMatch(/Old.flp est introuvable/);
             for (const more of [{ stopped: true }, { listen_only: true }]) {
                 await link("Projects/Song.flp", { project_id: GONE, ...more });
-                expect(await make(file)).toMatch(/saves no versions/);
+                expect(await make(file)).toMatch(/n’enregistre pas les versions/);
             }
             await link("Projects/Song.flp", { project_id: PROJECT });
-            expect(await make(file)).toMatch(/again/);
+            expect(await make(file)).toMatch(/de nouveau/);
             await link("Projects/Song.flp", { project_id: GONE, account: MAYA });
             expect(await make(file)).not.toBeNull();
             expect(made()).toEqual([]);
@@ -344,7 +344,7 @@ describe("what the user can do", () => {
         dialogs.chooseFolder.mockResolvedValueOnce(null).mockResolvedValueOnce(beats).mockResolvedValueOnce(beats);
         expect(await act({ type: "add_folder" })).toBeNull();
         expect(await act({ type: "add_folder" })).toBeNull();
-        expect(await act({ type: "add_folder" })).toMatch(/already/);
+        expect(await act({ type: "add_folder" })).toMatch(/déjà/);
         // The usual one isn't there yet.
         const label = process.platform === "win32" ? "Beats" : "~/Beats";
         expect((await projects.read()).folders).toEqual([{ path: beats, dawName: null, isOn: true, label, projectCount: 0 }]);
@@ -488,7 +488,7 @@ describe("a project's page", () => {
         queued = [save({ id: mine }), save({ id: theirs, by: MAYA })];
         expect(await act({ type: "set_message", versionId: mine, message: "808 slide" })).toBeNull();
         expect(await act({ type: "set_message", versionId: sent, message: null })).toBeNull();
-        expect(await act({ type: "set_message", versionId: theirs, message: "hi" })).toMatch(/another account/);
+        expect(await act({ type: "set_message", versionId: theirs, message: "hi" })).toMatch(/un autre compte/);
         expect(setMessage.mock.calls).toEqual([[mine, "808 slide"], [sent, null]]);
         setMessage.mockRejectedValueOnce(new ApiError("refused", "You can't change this version."));
         expect(await act({ type: "set_message", versionId: sent, message: "hi" })).toBe("You can't change this version.");
@@ -520,19 +520,19 @@ describe("a new branch", () => {
     it("isn't made when it can't be, and says why", async () => {
         const version = server.push(MAIN);
         const file = await link("Projects/Song.flp");
-        expect(await start(file, randomUUID())).toMatch(/Song\.flp was saved since/);
-        expect(await start(file, version, "MAIN")).toBe("This project already has a branch called MAIN.");
+        expect(await start(file, randomUUID())).toMatch(/Song\.flp a été sauvegardé depuis/);
+        expect(await start(file, version, "MAIN")).toBe("Ce projet a déjà une variante qui s’appelle MAIN.");
         queued = [{ save: { account: ME, version: { version_id: version } } } as QueuedSave];
-        expect(await start(file, version)).toMatch(/isn't on StemHub yet/);
+        expect(await start(file, version)).toMatch(/pas encore sur StemHub/);
         queued = [];
         for (const more of [{ stopped: true }, { listen_only: true }]) {
             await link("Projects/Song.flp", more);
-            expect(await start(file, version)).toMatch(/saves no versions of Song\.flp/);
+            expect(await start(file, version)).toMatch(/n’enregistre pas les versions de Song\.flp/);
         }
         // What is left of a version the user discarded.
         await link("Projects/Song.flp", { sha256: null });
-        expect(await start(file, version)).toMatch(/saved since/);
-        expect(await start(await link("Projects/Theirs.flp", { account: MAYA }), version)).toMatch(/doesn't know/);
+        expect(await start(file, version)).toMatch(/sauvegardé depuis/);
+        expect(await start(await link("Projects/Theirs.flp", { account: MAYA }), version)).toMatch(/ne connaît plus/);
         expect(server.createBranch).not.toHaveBeenCalled();
     });
 
@@ -540,7 +540,7 @@ describe("a new branch", () => {
         const version = server.push(MAIN);
         const file = await link("Projects/Song.flp");
         queue.moveToBranch.mockResolvedValue(false);
-        expect(await start(file, version)).toMatch(/is made, but Song\.flp was saved meanwhile.*Switch to drop ideas/);
+        expect(await start(file, version)).toMatch(/est créée, mais Song\.flp a été sauvegardé entre-temps.*Passe sur drop ideas/);
     });
 });
 
@@ -559,7 +559,7 @@ it("replaces main with another branch, and shows it", async () => {
     const shown = await projects.read();
     expect(shown.files).toMatchObject([{ file, branchId: MAIN, versionId: server.headOf(MAIN) }]);
     expect(shown.cards).toMatchObject([{ state: { kind: "up_to_date" } }]);
-    expect(await act({ ...asked, branchId: randomUUID() })).toMatch(/isn't in this project/);
+    expect(await act({ ...asked, branchId: randomUUID() })).toMatch(/plus dans ce projet/);
 });
 
 describe("restoring a version", () => {
@@ -569,7 +569,7 @@ describe("restoring a version", () => {
     it("tells where it goes and what opens it first", async () => {
         const version = server.push(MAIN, { manifest: manifest("24.1.1.4285") });
         install();
-        const plan = { folder: shownAs("Projects", "Song (V11)"), dawName: "FL Studio", openingHint: expect.stringContaining("welcome window"), newer: null };
+        const plan = { folder: shownAs("Projects", "Song (V11)"), dawName: "FL Studio", openingHint: expect.stringContaining("fenêtre d’accueil"), newer: null };
         expect(await projects.planRestore({ projectId: PROJECT, versionId: version, number: 11 })).toEqual(plan);
         mkdirSync(join(root, "Projects", "Song (V11)"), { recursive: true });
         expect(await projects.planRestore({ projectId: PROJECT, versionId: version, number: 11 })).toMatchObject({ folder: shownAs("Projects", "Song (V11) (2)") });
@@ -580,7 +580,7 @@ describe("restoring a version", () => {
 
     it("says why it can't be", async () => {
         const old = server.push(MAIN, { manifest: null });
-        expect(await projects.planRestore({ projectId: PROJECT, versionId: old, number: 1 })).toEqual({ problem: expect.stringMatching(/can't be restored/) });
+        expect(await projects.planRestore({ projectId: PROJECT, versionId: old, number: 1 })).toEqual({ problem: expect.stringMatching(/ne peut pas être restaurée/) });
         expect(await projects.planRestore({ projectId: PROJECT, versionId: randomUUID(), number: 1 })).toEqual({ problem: "Version not found" });
     });
 
@@ -607,15 +607,15 @@ describe("restoring a version", () => {
     it("isn't opened when samples may be missing: the user is told first", async () => {
         const file = await link("Projects/Song (V1)/Song.flp");
         restore.mockResolvedValue(answer(file, { missing: ["a.wav", "b.wav"], uncorrected: ["c.wav", "d.wav"] }));
-        expect(await act(chosen(randomUUID()))).toMatch(/Song \(V1\), but wasn't opened.*Samples may be missing: a\.wav, b\.wav, c\.wav and 1 more\./);
-        expect(await act(chosen(randomUUID(), { isOpened: false }))).toMatch(/Song \(V1\)\. Samples may be missing: a\.wav/);
+        expect(await act(chosen(randomUUID()))).toMatch(/Song \(V1\), mais n’a pas été ouverte.*Il manque peut-être des samples : a\.wav, b\.wav, c\.wav et 1 de plus\./);
+        expect(await act(chosen(randomUUID(), { isOpened: false }))).toMatch(/Song \(V1\)\. Il manque peut-être des samples : a\.wav/);
         expect(openPath).not.toHaveBeenCalled();
     });
 
     it("isn't opened either when its samples couldn't be checked", async () => {
         const file = await link("Projects/Song (V1)/Song.flp");
         restore.mockResolvedValue(answer(file, { missing: ["a.wav"], unread: "The file is damaged." }));
-        expect(await act(chosen(randomUUID()))).toMatch(/wasn't opened.*Samples may be missing: a\.wav\. Its samples couldn't be checked: The file is damaged\./);
+        expect(await act(chosen(randomUUID()))).toMatch(/n’a pas été ouverte.*Il manque peut-être des samples : a\.wav\. Ses samples n’ont pas pu être vérifiés : The file is damaged\./);
         expect(openPath).not.toHaveBeenCalled();
     });
 
@@ -651,7 +651,7 @@ describe("restoring a version", () => {
         restore.mockImplementationOnce(waitsForCancel);
         const restoring = act(chosen(version));
         await vi.waitFor(() => expect(restore).toHaveBeenCalledOnce());
-        expect(await act(chosen(version))).toMatch(/being restored already/);
+        expect(await act(chosen(version))).toMatch(/déjà en cours de restauration/);
         await act({ type: "cancel_restore", projectId: PROJECT });
         expect(await restoring).toBeNull();
         expect(openPath).not.toHaveBeenCalled();
@@ -704,14 +704,14 @@ describe("restoring a project", () => {
     it("says when the samples couldn't be checked", async () => {
         server.push(MAIN);
         restore.mockResolvedValue(answer("/Song.flp", { unread: "The file is damaged." }));
-        expect(await act({ type: "restore", projectId: PROJECT })).toBe("The project is restored. Its samples couldn't be checked: The file is damaged.");
+        expect(await act({ type: "restore", projectId: PROJECT })).toBe("Le projet est restauré. Ses samples n’ont pas pu être vérifiés : The file is damaged.");
     });
 
     it("warns of a project saved with a later release than this computer's", async () => {
         server.push(MAIN);
         install();
         restore.mockResolvedValue(answer("/Song.flp", { daw: { name: "FL Studio", version: "26.1.7.5421" }, unread: "Unknown." }));
-        expect(await act({ type: "restore", projectId: PROJECT })).toMatch(/saved with FL Studio 2026: FL Studio 2024, on this computer, may not open it\. Its samples couldn't be checked: Unknown\./);
+        expect(await act({ type: "restore", projectId: PROJECT })).toMatch(/enregistré avec FL Studio 2026 : FL Studio 2024, sur cet ordinateur, risque de ne pas l’ouvrir\. Ses samples n’ont pas pu être vérifiés : Unknown\./);
     });
 
     it("puts it with the project's other files, on their branch", async () => {
@@ -727,7 +727,7 @@ describe("restoring a project", () => {
     });
 
     it("can be cancelled, and says why it failed", async () => {
-        expect(await act({ type: "restore", projectId: PROJECT })).toBe("This project has no version yet.");
+        expect(await act({ type: "restore", projectId: PROJECT })).toBe("Ce projet n’a pas encore de version.");
         server.push(MAIN);
         restore.mockImplementation(waitsForCancel);
         for (const stop of [() => act({ type: "cancel_restore", projectId: PROJECT }), async () => projects.cancelRestores()]) {
@@ -741,7 +741,7 @@ describe("restoring a project", () => {
         expect(await act({ type: "restore", projectId: PROJECT })).toBe("The disk is full.");
         const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
         restore.mockRejectedValueOnce(new TypeError("a bug"));
-        expect(await act({ type: "restore", projectId: PROJECT })).toMatch(/went wrong/);
+        expect(await act({ type: "restore", projectId: PROJECT })).toMatch(/problème est survenu/);
         expect(logged).toHaveBeenCalledOnce();
         logged.mockRestore();
         expect(existsSync(join(root, "Projects"))).toBe(false);

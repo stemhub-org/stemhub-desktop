@@ -70,13 +70,13 @@ export function serveProjects({ ipc, appOrigin, send, projects, dialogs, openPat
     ipc.handle(PROJECTS_CHANNELS.act, (event, value) => {
         const action = actionSchema.safeParse(value);
         const core = projects();
-        if (!fromApp(event) || !action.success || core === null) return "StemHub can't do this now.";
+        if (!fromApp(event) || !action.success || core === null) return "StemHub ne peut pas faire ça maintenant.";
         return core.act(action.data, dialogs, openPath);
     });
     ipc.handle(PROJECTS_CHANNELS.planRestore, (event, value) => {
         const version = requestedSchema.safeParse(value);
         const core = projects();
-        if (!fromApp(event) || !version.success || core === null) return { problem: "StemHub can't do this now." };
+        if (!fromApp(event) || !version.success || core === null) return { problem: "StemHub ne peut pas faire ça maintenant." };
         return core.planRestore(version.data);
     });
     ipc.handle(PROJECTS_CHANNELS.found, (event) => (fromApp(event) ? (projects()?.found() ?? null) : null));

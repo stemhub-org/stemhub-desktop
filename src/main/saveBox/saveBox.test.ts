@@ -132,7 +132,7 @@ describe("the corner box", () => {
         box.forget();
         expect(opened[0]!.window.close).toHaveBeenCalledOnce();
         expect(shown()).toBeNull();
-        expect(ask(SAVE_BOX_CHANNELS.addMessage, "a", "808")).resolves.toMatch(/no longer/);
+        expect(ask(SAVE_BOX_CHANNELS.addMessage, "a", "808")).resolves.toMatch(/n’est plus/);
     });
 
     it("stays away when the user chose nothing, except for a version on a new branch", () => {
@@ -146,18 +146,18 @@ describe("the corner box", () => {
 
     it("adds a message to the version shown, or says why it couldn't", async () => {
         const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, undefined, "hi")).toMatch(/no longer/);
+        expect(await ask(SAVE_BOX_CHANNELS.addMessage, undefined, "hi")).toMatch(/n’est plus/);
         box.saved(saved("a"));
         expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide")).toBeNull();
         expect(core.setMessage).toHaveBeenCalledExactlyOnceWith("a", "808 slide");
         expect(opened[0]!.window.blur).toHaveBeenCalledOnce();
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "b", "hi")).toMatch(/no longer/);
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "x".repeat(501))).toMatch(/can't/);
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", { a: 1 })).toMatch(/can't/);
+        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "b", "hi")).toMatch(/n’est plus/);
+        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "x".repeat(501))).toMatch(/ne peut pas/);
+        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", { a: 1 })).toMatch(/ne peut pas/);
         expect(core.setMessage).toHaveBeenCalledOnce();
         core.setMessage.mockRejectedValueOnce(networkError("cut")).mockRejectedValueOnce(new Error("secret path"));
         expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "hi")).toBe(networkError("cut").message);
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "hi")).toMatch(/Try again/);
+        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "hi")).toMatch(/Réessaie/);
         expect(logged).toHaveBeenCalledOnce();
     });
 
@@ -173,7 +173,7 @@ describe("the corner box", () => {
         for (const senderFrame of [null, { url: "https://evil.example/save-box.html" }, { url: `${APP}.evil.example/` }]) {
             const from = (channel: string, ...args: unknown[]) => listeners.get(channel)!({ senderFrame }, ...args);
             expect(from(SAVE_BOX_CHANNELS.read)).toBeNull();
-            expect(await from(SAVE_BOX_CHANNELS.addMessage, "a", "theirs")).toMatch(/can't/);
+            expect(await from(SAVE_BOX_CHANNELS.addMessage, "a", "theirs")).toMatch(/ne peut pas/);
             from(SAVE_BOX_CHANNELS.resize, 100);
             from(SAVE_BOX_CHANNELS.close, "a");
         }

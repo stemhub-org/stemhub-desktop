@@ -43,10 +43,10 @@ const versionOf = (stored: unknown): number => {
 export function readVersionFiles(stored: unknown): VersionFiles {
     const version = versionOf(stored);
     if (version > APP_MANIFEST_VERSION)
-        throw new RestoreError("app_too_old", "This version was saved by a newer StemHub. Update the app to restore it.");
+        throw new RestoreError("app_too_old", "Cette version vient d’un StemHub plus récent. Mets l’app à jour pour la restaurer.");
     const files = version === APP_MANIFEST_VERSION ? fromApp(stored) : fromPlugin(stored);
     if (files && ![...files.projectFiles, ...files.assets].some(takesMarker)) return files;
-    throw new RestoreError("no_files", "This version's list of files can't be read, so it can't be restored.");
+    throw new RestoreError("no_files", "La liste des fichiers de cette version est illisible : elle ne peut pas être restaurée.");
 }
 
 /** The app writes these files itself: no save has them. */

@@ -46,8 +46,8 @@ async function open(path: string = SETUP_PATHS.projects) {
 }
 const click = (name: string) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const tick = (name: string) => act(async () => void fireEvent.click(screen.getByRole("checkbox", { name })));
-const ticked = () => screen.getAllByRole<HTMLInputElement>("checkbox", { name: /^Upload/ }).filter(({ checked }) => checked).map((box) => box.getAttribute("aria-label"));
-const folders = () => within(screen.getByRole("list", { name: "Folders" })).getAllByRole("listitem").map(({ textContent }) => textContent);
+const ticked = () => screen.getAllByRole<HTMLInputElement>("checkbox", { name: /^Envoyer/ }).filter(({ checked }) => checked).map((box) => box.getAttribute("aria-label"));
+const folders = () => within(screen.getByRole("list", { name: "Dossiers" })).getAllByRole("listitem").map(({ textContent }) => textContent);
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -69,20 +69,20 @@ describe("the first launch", () => {
     it("starts with the folders and files the user chose, and leads home", async () => {
         found.mockResolvedValue([fileOf("Idea.flp"), fileOf("Night Drive.flp", { kind: "known", projectName: "Night Drive" }), fileOf("Tape_2.flp", { kind: "alike", projectName: "Tape" }), fileOf("Old.flp")]);
         const { where } = await open();
-        expect(folders()).toEqual(["~/Docs/ProjectsSome DAW default · 4 project files"]);
-        expect(screen.getByText("4 project files found")).toBeTruthy();
-        expect(screen.getByText("Already on StemHub")).toBeTruthy();
-        expect(screen.getByText('Looks like your project "Tape"')).toBeTruthy();
-        expect(ticked()).toEqual(["Upload Idea.flp to StemHub", "Upload Tape_2.flp to StemHub", "Upload Old.flp to StemHub"]);
-        await tick("Upload Old.flp to StemHub");
-        await click("Continue");
+        expect(folders()).toEqual(["~/Docs/ProjectsPar défaut dans Some DAW · 4 fichiers projet"]);
+        expect(screen.getByText("4 fichiers projet trouvés")).toBeTruthy();
+        expect(screen.getByText("Déjà sur StemHub")).toBeTruthy();
+        expect(screen.getByText("Ressemble à ton projet « Tape »")).toBeTruthy();
+        expect(ticked()).toEqual(["Envoyer Idea.flp sur StemHub", "Envoyer Tape_2.flp sur StemHub", "Envoyer Old.flp sur StemHub"]);
+        await tick("Envoyer Old.flp sur StemHub");
+        await click("Continuer");
         expect(where()).toBe(SETUP_PATHS.afterSave);
         // What was ticked is still there.
-        await click("Back");
+        await click("Retour");
         expect(ticked()).toHaveLength(2);
-        await click("Continue");
-        await act(async () => void fireEvent.click(screen.getByRole("radio", { name: /Ask for a message/ })));
-        await click("Start using StemHub");
+        await click("Continuer");
+        await act(async () => void fireEvent.click(screen.getByRole("radio", { name: /Demander un message/ })));
+        await click("Commencer avec StemHub");
         expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "send_files", files: ["/Docs/Projects/Idea.flp", "/Docs/Projects/Tape_2.flp"] });
         expect(changed.mock.calls).toEqual([[{ afterSave: "ask" }], [{ isSetUp: true }]]);
         expect(where()).toBe("/local");
@@ -92,12 +92,12 @@ describe("the first launch", () => {
         found.mockResolvedValue(Array.from({ length: 12 }, (_, index) => fileOf(`${index}.flp`)));
         await open();
         expect(ticked()).toHaveLength(10);
-        await click("Tick all");
+        await click("Tout cocher");
         expect(ticked()).toHaveLength(12);
-        await click("Untick all");
+        await click("Tout décocher");
         expect(ticked()).toEqual([]);
-        await click("Continue");
-        await click("Start using StemHub");
+        await click("Continuer");
+        await click("Commencer avec StemHub");
         expect(doIt).not.toHaveBeenCalled();
         expect(settings.isSetUp).toBe(true);
     });
@@ -105,18 +105,18 @@ describe("the first launch", () => {
     it("says when there are more files than it shows", async () => {
         found.mockResolvedValue(Array.from({ length: MAX_FOUND }, (_, index) => fileOf(`${index}.flp`, { kind: "known" })));
         await open();
-        expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(`The last ${MAX_FOUND} project files saved`);
+        expect(screen.getByText(`Les ${MAX_FOUND} derniers fichiers projet sauvegardés`)).toBeTruthy();
     });
 
     it("stays when the files can't be sent, saying why", async () => {
         found.mockResolvedValue([fileOf("Idea.flp")]);
         const { where } = await open(SETUP_PATHS.afterSave);
         doIt.mockResolvedValueOnce("You are signed out.");
-        await click("Start using StemHub");
+        await click("Commencer avec StemHub");
         expect(screen.getByRole("alert").textContent).toBe("You are signed out.");
         expect(where()).toBe(SETUP_PATHS.afterSave);
         expect(changed).not.toHaveBeenCalled();
-        await click("Start using StemHub");
+        await click("Commencer avec StemHub");
         expect(where()).toBe("/local");
     });
 
@@ -124,21 +124,21 @@ describe("the first launch", () => {
         projects = { ...EMPTY, isChecked: false };
         found.mockResolvedValueOnce(null);
         await open();
-        expect(screen.getByRole("status").textContent).toBe("Looking for your project files");
+        expect(screen.getByRole("status").textContent).toBe("Recherche de tes fichiers projet");
         found.mockResolvedValue([fileOf("Idea.flp")]);
         projects = EMPTY;
         await act(async () => changeProjects());
-        expect(screen.getByText("1 project file found")).toBeTruthy();
+        expect(screen.getByText("1 fichier projet trouvé")).toBeTruthy();
     });
 
     it("doesn't start before the files are known", async () => {
         projects = null;
         await open(SETUP_PATHS.afterSave);
-        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start using StemHub" }).disabled).toBe(true);
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Commencer avec StemHub" }).disabled).toBe(true);
         found.mockRejectedValueOnce(new Error("no answer"));
         projects = EMPTY;
         await act(async () => changeProjects());
-        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start using StemHub" }).disabled).toBe(false);
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Commencer avec StemHub" }).disabled).toBe(false);
     });
 });
 
@@ -152,12 +152,12 @@ describe("the folders to start with", () => {
         projects = { ...EMPTY, folders: [{ ...USUAL, isOn: false }, BEATS] };
         await act(async () => changeProjects());
         expect(found).toHaveBeenCalledTimes(2);
-        expect(folders()).toEqual(["~/Docs/ProjectsSome DAW default", "/Beats0 project files"]);
+        expect(folders()).toEqual(["~/Docs/ProjectsPar défaut dans Some DAW", "/Beats0 fichier projet"]);
         await tick("~/Docs/Projects");
         expect(doIt).toHaveBeenLastCalledWith({ type: "follow_folder", path: USUAL.path });
-        await click("Stop following /Beats");
+        await click("Ne plus surveiller /Beats");
         expect(doIt).toHaveBeenLastCalledWith({ type: "remove_folder", path: BEATS.path });
-        await click("Add another folder");
+        await click("Ajouter un autre dossier");
         expect(doIt).toHaveBeenLastCalledWith({ type: "add_folder" });
         await act(async () => changeProjects());
         expect(found).toHaveBeenCalledTimes(2);
@@ -166,15 +166,15 @@ describe("the folders to start with", () => {
     it("are asked for when none was found", async () => {
         projects = { ...EMPTY, folders: [], problem: "Can't reach the StemHub server." };
         await open();
-        expect(screen.getByText(/didn't find where your DAW saves/)).toBeTruthy();
-        expect(screen.getByText(/Each time your DAW saves/)).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Add a folder" })).toBeTruthy();
+        expect(screen.getByText(/n’a pas trouvé où ton logiciel sauvegarde/)).toBeTruthy();
+        expect(screen.getByText(/Chaque fois que ton logiciel y sauvegarde/)).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Ajouter un dossier" })).toBeTruthy();
         expect(screen.getByRole("status").textContent).toBe("Can't reach the StemHub server.");
     });
 
     it("can be another user's", async () => {
         const { where } = await open();
-        await click("Use another account");
+        await click("Changer de compte");
         expect(vi.mocked(apiFetch)).toHaveBeenCalledWith("/auth/logout", expect.anything());
         expect(where()).toBe("/login");
         expect(settings.isSetUp).toBe(false);
@@ -185,29 +185,29 @@ describe("what shows after each save", () => {
     it.each([["MacIntel", "⌘S"], ["Win32", "Ctrl+S"]])("is told with the keys of %s", async (platform, keys) => {
         vi.stubGlobal("navigator", { ...navigator, platform });
         await open(SETUP_PATHS.afterSave);
-        expect(screen.getByText(`Press ${keys} in Some DAW: StemHub saves a version`)).toBeTruthy();
+        expect(screen.getByText(`Fais ${keys} dans Some DAW : StemHub enregistre une version`)).toBeTruthy();
     });
 
     it("is drawn as chosen", async () => {
         await open(SETUP_PATHS.afterSave);
         const preview = () => screen.getByTestId("preview").textContent;
-        expect(preview()).toContain("Some DAW keeps the keyboard");
-        expect(screen.getByText("Recommended")).toBeTruthy();
-        await act(async () => void fireEvent.click(screen.getByRole("radio", { name: /Ask for a message/ })));
-        expect(preview()).toContain("Type right away");
-        await act(async () => void fireEvent.click(screen.getByRole("radio", { name: /^Nothing/ })));
-        expect(preview()).toBe("Nothing shows");
+        expect(preview()).toContain("Some DAW garde le clavier");
+        expect(screen.getByText("Recommandé")).toBeTruthy();
+        await act(async () => void fireEvent.click(screen.getByRole("radio", { name: /Demander un message/ })));
+        expect(preview()).toContain("Écris tout de suite");
+        await act(async () => void fireEvent.click(screen.getByRole("radio", { name: /^Rien/ })));
+        expect(preview()).toBe("Rien ne s’affiche");
     });
 
     it("comes with opening when the computer starts, where it can", async () => {
         await open(SETUP_PATHS.afterSave);
-        await tick("Open StemHub when the computer starts Saves only become versions while StemHub runs.".replace("starts Saves", "startsSaves"));
+        await act(async () => void fireEvent.click(screen.getByRole("switch", { name: /démarrage/ })));
         expect(changed).toHaveBeenCalledExactlyOnceWith({ opensAtLogin: true });
     });
 
     it("leaves that out where it can't", async () => {
         settings = { ...settings, opensAtLogin: null };
         await open(SETUP_PATHS.afterSave);
-        expect(screen.queryByRole("checkbox")).toBeNull();
+        expect(screen.queryByRole("switch")).toBeNull();
     });
 });

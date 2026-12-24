@@ -61,15 +61,15 @@ export class WatchedFolders {
     async add(chosen: string): Promise<void> {
         const folder = resolve(chosen);
         const isFolder = await stat(folder).then((stats) => stats.isDirectory(), () => false);
-        if (!isFolder) throw new FolderRefused("StemHub can't open this folder.");
+        if (!isFolder) throw new FolderRefused("StemHub ne peut pas ouvrir ce dossier.");
         // The user's whole folder, or whole disks: every project of every app and backup in it.
         const isDisk = dirname(folder) === folder || folder === MAC_DISKS || dirname(folder) === MAC_DISKS;
-        if (isInside(this.places.home, folder) || isDisk) throw new FolderRefused("This folder holds too much. Choose the one your projects are in.");
-        if (this.paths().some((other) => isInside(folder, other) || isSame(folder, other))) throw new FolderRefused("StemHub already follows this folder.");
+        if (isInside(this.places.home, folder) || isDisk) throw new FolderRefused("Ce dossier contient trop de choses. Choisis celui où sont tes projets.");
+        if (this.paths().some((other) => isInside(folder, other) || isSame(folder, other))) throw new FolderRefused("StemHub surveille déjà ce dossier.");
         // A usual one left out is followed again, by itself or with the folder it is in.
         const off = this.chosen.off.filter((other) => !isSame(other, folder) && !isInside(other, folder));
         if (this.places.usual.some((usual) => isSame(usual.path, folder))) return this.keep({ ...this.chosen, off });
-        if (this.chosen.folders.length >= MAX_FOLDERS) throw new FolderRefused(`StemHub follows ${MAX_FOLDERS} folders at most. Remove one first.`);
+        if (this.chosen.folders.length >= MAX_FOLDERS) throw new FolderRefused(`StemHub surveille ${MAX_FOLDERS} dossiers au maximum. Retires-en un d’abord.`);
         await this.keep({ folders: [...this.chosen.folders, folder], off });
     }
 
@@ -85,7 +85,7 @@ export class WatchedFolders {
         const usual = this.list().find(({ path: known, dawName, isOn }) => isOn && dawName !== null && isSame(known, folder));
         if (!usual) return this.keep({ folders: folders.filter((other) => !isSame(other, folder)), off });
         const around = folders.find((other) => isInside(usual.path, other));
-        if (around) throw new FolderRefused(`This folder is in ${folderLabel(around, this.places.home)}, which StemHub follows too. Remove that one first.`);
+        if (around) throw new FolderRefused(`Ce dossier est dans ${folderLabel(around, this.places.home)}, que StemHub surveille aussi. Retire d’abord celui-là.`);
         return this.keep({ folders, off: [...off, usual.path] });
     }
 

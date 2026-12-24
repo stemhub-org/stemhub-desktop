@@ -59,9 +59,9 @@ describe("WatchedFolders", () => {
     it("refuses what isn't a folder for projects, or is followed already", async () => {
         const folders = await open();
         await folders.add(folder("Music"));
-        await expect(folders.add(join(home, "nowhere"))).rejects.toThrow("can't open");
-        for (const wide of [home, dirname(home), parse(home).root, ...(process.platform === "darwin" ? ["/Volumes"] : [])]) await expect(folders.add(wide)).rejects.toThrow("too much");
-        for (const known of [folder("Music"), folder("Music/Old"), folder("Documents/DAW/Projects/Song")]) await expect(folders.add(known)).rejects.toThrow("already");
+        await expect(folders.add(join(home, "nowhere"))).rejects.toThrow("ne peut pas ouvrir");
+        for (const wide of [home, dirname(home), parse(home).root, ...(process.platform === "darwin" ? ["/Volumes"] : [])]) await expect(folders.add(wide)).rejects.toThrow("trop de choses");
+        for (const known of [folder("Music"), folder("Music/Old"), folder("Documents/DAW/Projects/Song")]) await expect(folders.add(known)).rejects.toThrow("déjà");
         // One around it is fine.
         await folders.add(folder("Documents"));
         expect(folders.paths()).toContain(join(home, "Documents"));

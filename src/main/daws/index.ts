@@ -28,7 +28,7 @@ export async function openProject(file: string, openPath: (file: string) => Prom
     const daw = dawFor(file);
     // Anything else could be a program.
     const isFolder = await stat(file).then((stats) => stats.isDirectory(), () => false);
-    if (!daw || isFolder) throw new Error("This file is not a project StemHub can open.");
+    if (!daw || isFolder) throw new Error("StemHub ne peut pas ouvrir ce fichier.");
     const failure = await openPath(file);
-    if (failure) throw new Error(`${daw.name} didn't open the project. Check that it is installed on this computer.`, { cause: failure });
+    if (failure) throw new Error(`${daw.name} n’a pas ouvert le projet. Vérifie qu’il est installé sur cet ordinateur.`, { cause: failure });
 }

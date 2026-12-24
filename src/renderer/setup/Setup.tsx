@@ -2,8 +2,6 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/Button";
-import { Checkbox } from "@/components/ui/Checkbox";
-import { DevicePanel } from "@/components/ui/DevicePanel";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
 import { useLogout } from "@/lib/useLogout";
 import type { FoundFile, LocalProjects } from "../../shared/projects";
@@ -12,6 +10,7 @@ import { AfterSaveChoices } from "../local/AfterSaveChoices";
 import { ask, useAct } from "../local/useAct";
 import { useLocalProjects } from "../local/useLocalProjects";
 import { SETUP_PATHS } from "../modes";
+import { Switch } from "../Switch";
 import { useSettings } from "../useSettings";
 import { BoxPreview } from "./BoxPreview";
 import { FolderChoices } from "./FolderChoices";
@@ -28,14 +27,17 @@ export function Setup() {
     const found = useFoundFiles(projects);
     const [ticks, setTicks] = useState<Ticks>({});
     const picked = pickedOf(found ?? [], ticks);
-    const dawName = dawNameOf(projects);
+    const dawName = dawNameOf(projects) ?? "ton logiciel";
     if (step !== undefined) return <AfterSaves settings={settings} dawName={dawName} picked={found && [...picked]} />;
     const onTick = (files: readonly string[], isTicked: boolean) => setTicks((now) => ({ ...now, ...Object.fromEntries(files.map((file) => [file, isTicked])) }));
     return <YourProjects projects={projects} found={found} picked={picked} onTick={onTick} dawName={dawName} />;
 }
 
-/** The DAWs whose folders are on this computer. */
-const dawNameOf = (projects: LocalProjects | null) => [...new Set(projects?.folders.flatMap(({ dawName }) => dawName ?? []))].join(" or ") || "your DAW";
+/** The DAWs whose folders are on this computer. null: none. */
+const dawNameOf = (projects: LocalProjects | null) => [...new Set(projects?.folders.flatMap(({ dawName }) => dawName ?? []))].join(" ou ") || null;
+
+/** To start a sentence with it. */
+const capitalized = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
 /** As the DAWs do on this system. */
 const saveKeys = () => (navigator.platform.startsWith("Mac") ? "⌘S" : "Ctrl+S");
@@ -54,17 +56,17 @@ function YourProjects({ projects, found, picked, onTick, dawName }: YourProjects
     const logout = useLogout();
     return (
         <SetupPage
-            step="Step 2 of 3"
-            title="Where do you make music?"
-            text={`StemHub watches these folders. Each time ${dawName} saves a project in them, StemHub saves it as a version on your account. Only the files that changed are uploaded.`}
-            points={[`Keep saving in ${dawName} as usual`, "Each save becomes a version, nothing to click", "Add a message from the box that appears after each save"]}
+            step="Étape 2 sur 3"
+            title={{ lead: "Où fais-tu ta", accent: "musique ?" }}
+            text={`StemHub surveille ces dossiers. Chaque fois que ${dawName} y sauvegarde un projet, StemHub l’enregistre comme version sur ton compte. Seuls les fichiers modifiés sont envoyés.`}
+            points={[`Continue à sauvegarder dans ${dawName} comme d’habitude`, "Chaque sauvegarde devient une version, sans rien cliquer", "Ajoute un message dans la fenêtre qui apparaît après chaque sauvegarde"]}
         >
-            {projects ? <FolderChoices folders={projects.folders} found={found} act={act} /> : <LoadingSteps label="Looking for the folders" />}
+            {projects ? <FolderChoices folders={projects.folders} found={found} act={act} /> : <LoadingSteps label="Recherche des dossiers" />}
             {projects?.problem && <p role="status" className="text-sm text-foreground-muted">{projects.problem}</p>}
             {projects && <FoundFiles found={found} picked={picked} onTick={onTick} />}
             <div className="flex flex-wrap justify-end gap-3">
-                <Button variant="ghost" onClick={() => void logout()}>Use another account</Button>
-                <Button onClick={() => void navigate(SETUP_PATHS.afterSave)}>Continue</Button>
+                <Button variant="ghost" onClick={() => void logout()}>Changer de compte</Button>
+                <Button onClick={() => void navigate(SETUP_PATHS.afterSave)}>Continuer</Button>
             </div>
         </SetupPage>
     );
@@ -85,41 +87,39 @@ function AfterSaves({ settings, dawName, picked }: { settings: AppSettings | nul
     };
     return (
         <SetupPage
-            step="Step 3 of 3"
-            title="After each save"
-            text={`Every time you press ${saveKeys()} in ${dawName}, StemHub saves a version and shows a small box in the corner of the screen. Give it a message if this one deserves a name, or ignore it: it fades away.`}
-            points={[`Press ${saveKeys()} in ${dawName}: StemHub saves a version`, "A box appears in the corner. You can go on working", "Click it, type a message, Enter. Or let it fade"]}
+            step="Étape 3 sur 3"
+            title={{ lead: "Après chaque", accent: "sauvegarde" }}
+            text={`Chaque fois que tu fais ${saveKeys()} dans ${dawName}, StemHub enregistre une version et affiche une petite fenêtre dans le coin de l’écran. Ajoute un message si cette version mérite un nom, ou ignore-la : elle disparaît toute seule.`}
+            points={[`Fais ${saveKeys()} dans ${dawName} : StemHub enregistre une version`, "Une fenêtre apparaît dans le coin, sans t’interrompre", "Clique dessus, écris un message, Entrée. Ou laisse-la disparaître"]}
         >
             {settings ? (
                 <>
-                    <DevicePanel label="After each save" serial="You can change it later">
-                        <BoxPreview afterSave={settings.afterSave} dawName={dawName} />
-                        <fieldset className="flex min-w-0 flex-col gap-1.5">
-                            <legend className="sr-only">After each save</legend>
-                            <AfterSaveChoices picked={settings.afterSave} isAdvised />
+                    <section className="card flex flex-col gap-3 p-[27px]">
+                        <BoxPreview afterSave={settings.afterSave} dawName={capitalized(dawName)} />
+                        <fieldset className="flex min-w-0 flex-col gap-3">
+                            <legend className="sr-only">Après chaque sauvegarde</legend>
+                            <AfterSaveChoices picked={settings.afterSave} dawName={capitalized(dawName)} isAdvised />
                         </fieldset>
-                    </DevicePanel>
+                    </section>
                     {settings.opensAtLogin !== null && (
-                        <Checkbox
-                            checked={settings.opensAtLogin}
-                            onChange={(event) => window.stemhub.settings.change({ opensAtLogin: event.target.checked })}
-                            className="bg-background-secondary px-3 py-2.5"
-                            label={
-                                <span className="flex flex-col gap-0.5">
-                                    <span className="font-bold text-foreground">Open StemHub when the computer starts</span>
-                                    <span className="text-xs">Saves only become versions while StemHub runs.</span>
-                                </span>
-                            }
-                        />
+                        <section className="card px-[27px] py-4">
+                            <Switch
+                                label="Ouvrir StemHub au démarrage de l’ordinateur"
+                                text="L’enregistrement auto marche seulement quand StemHub tourne."
+                                isOn={settings.opensAtLogin}
+                                onChange={(opensAtLogin) => window.stemhub.settings.change({ opensAtLogin })}
+                                className="text-sm font-[550]"
+                            />
+                        </section>
                     )}
                 </>
             ) : (
-                <LoadingSteps label="Loading the settings" />
+                <LoadingSteps label="Chargement des réglages" />
             )}
             {problem !== null && <p role="alert" className="text-sm text-signal-text">{problem}</p>}
             <div className="flex flex-wrap justify-end gap-3">
-                <Button variant="ghost" onClick={() => void navigate(SETUP_PATHS.projects)}>Back</Button>
-                <Button loading={isStarting} disabled={picked === null} onClick={() => void start()}>Start using StemHub</Button>
+                <Button variant="ghost" onClick={() => void navigate(SETUP_PATHS.projects)}>Retour</Button>
+                <Button loading={isStarting} disabled={picked === null} onClick={() => void start()}>Commencer avec StemHub</Button>
             </div>
         </SetupPage>
     );

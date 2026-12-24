@@ -2,21 +2,20 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Plus, Settings } from "lucide-react";
 import { BrandFigure, Wordmark } from "@/app/components/BrandMark";
+import { ProjectPrint } from "@/components/ProjectPrint";
 import { formatTimeAgo } from "@/lib/time";
+import { savedWhen } from "../../timeOf";
 import { cn } from "@/lib/utils";
 import type { LocalProjects, ProjectCard } from "../../../shared/projects";
 import { HOMES, projectPath, SETTINGS_PATHS } from "../../modes";
 import { faceOf } from "../cardFace";
 
-const LEDS = { active: "lime-marker", syncing: "bg-slate", failed: "bg-signal", idle: "bg-foreground-muted/40" };
-const TEXTS = { active: "text-accent", syncing: "text-slate-text", failed: "text-signal-text", idle: "text-foreground-muted" };
-
 /** What its card says, or for the last one worked on, its version. */
-function lineOf(card: ProjectCard, isLast: boolean, isChecked: boolean) {
-    const { led, label } = faceOf(card, isChecked);
-    if (!isLast || card.version === null || card.state.kind !== "up_to_date") return { led, text: label };
+function lineOf(card: ProjectCard, isLast: boolean, isChecked: boolean): { text: string; isAlert: boolean } {
+    const { label, tone } = faceOf(card, isChecked);
+    if (!isLast || card.version === null || card.state.kind !== "up_to_date") return { text: label, isAlert: tone === "alert" };
     const { number, savedAt } = card.version;
-    return { led: "active" as const, text: `${number === null ? "Saved" : `v${number} ·`} ${formatTimeAgo(savedAt)}` };
+    return { text: number === null ? `Enregistré ${savedWhen(savedAt)}` : `v${number} · ${formatTimeAgo(savedAt)}`, isAlert: false };
 }
 
 /** The projects on this computer, to go from one to another. `current`: a project's id, or "settings". */
@@ -24,42 +23,46 @@ export function Sidebar({ projects, current }: { projects: LocalProjects | null;
     // Their files and copies are on their page; the files without a project, on the home.
     const cards = projects?.cards.filter(({ id, projectId }) => id === projectId) ?? [];
     return (
-        <nav aria-label="Projects" className="flex min-h-0 flex-col items-start gap-1 overflow-y-auto border-r border-line px-3 py-5">
-            <Link to={HOMES.local} aria-label="StemHub: all projects" className="relative mx-2 mb-5 flex items-center gap-2.5 focus-corners">
-                <BrandFigure className="h-[25px] w-5" />
+        <nav aria-label="Projets" className="flex min-h-0 flex-col items-start overflow-y-auto border-r border-line bg-(--rail) px-3 py-5">
+            <Link to={HOMES.local} aria-label="StemHub : tous les projets" className="mx-2.5 mb-5 flex items-center gap-2.5">
+                <BrandFigure className="h-6 w-auto" />
                 <Wordmark className="text-[15px] leading-none" />
             </Link>
-            <h2 className="caps-label text-foreground-muted">On this computer</h2>
-            <ul className="flex w-full flex-col gap-0.5 pt-2">
+            <h2 className="mx-2.5 mb-2.5 text-xs font-semibold! text-foreground-muted">Sur cet ordinateur</h2>
+            <ul className="side-projects flex w-full flex-col gap-1">
                 {cards.map((card, index) => {
-                    const { led, text } = lineOf(card, index === 0, projects!.isChecked);
+                    const { text, isAlert } = lineOf(card, index === 0, projects!.isChecked);
                     return (
                         <li key={card.id}>
                             <Link
                                 to={projectPath(card.id)}
                                 aria-current={card.id === current ? "page" : undefined}
-                                className={cn("relative flex items-center gap-2.5 px-2 py-2 focus-corners", card.id === current ? "bg-background-tertiary" : "hover:bg-foreground/5")}
+                                className={cn("flex items-center gap-[11px] rounded-[10px] px-2.5 py-2 focus-visible:-outline-offset-2!", card.id === current ? "bg-background-tertiary" : "hover:bg-foreground/5")}
                             >
-                                <span aria-hidden="true" className={cn("size-2 shrink-0", LEDS[led])} />
-                                <span className="flex min-w-0 flex-col gap-0.5">
-                                    <span className="truncate text-sm leading-snug font-bold">{card.name}</span>
-                                    <span className={cn("truncate text-xs leading-normal", TEXTS[led])}>{text}</span>
+                                <ProjectPrint id={card.id} />
+                                <span className="flex min-w-0 flex-col">
+                                    <span className="truncate text-sm leading-snug font-[550]">{card.name}</span>
+                                    <span className={cn("truncate text-xs leading-normal", isAlert ? "text-signal-text" : "text-foreground-muted")}>{text}</span>
                                 </span>
                             </Link>
                         </li>
                     );
                 })}
             </ul>
-            <SidebarLink to={HOMES.local} icon={<Plus size={14} aria-hidden="true" />}>All projects</SidebarLink>
+            <SidebarLink to={HOMES.local} icon={<Plus size={16} aria-hidden="true" />}>Tous les projets</SidebarLink>
             <span className="flex-1" />
-            <SidebarLink to={SETTINGS_PATHS.local} isCurrent={current === "settings"} icon={<Settings size={14} aria-hidden="true" />}>Settings</SidebarLink>
+            <SidebarLink to={SETTINGS_PATHS.local} isCurrent={current === "settings"} icon={<Settings size={16} aria-hidden="true" />}>Réglages</SidebarLink>
         </nav>
     );
 }
 
 function SidebarLink({ to, icon, isCurrent, children }: { to: string; icon: ReactNode; isCurrent?: boolean; children: ReactNode }) {
     return (
-        <Link to={to} aria-current={isCurrent ? "page" : undefined} className={cn("relative flex shrink-0 items-center gap-2 px-2 py-3 caps-label focus-corners hover:text-foreground", isCurrent ? "text-foreground" : "text-foreground-muted")}>
+        <Link
+            to={to}
+            aria-current={isCurrent ? "page" : undefined}
+            className={cn("mt-1 flex w-full shrink-0 items-center gap-3 rounded-[10px] px-2.5 py-2.5 text-[13px] hover:bg-foreground/5 hover:text-foreground focus-visible:-outline-offset-2!", isCurrent ? "bg-background-tertiary text-foreground" : "text-foreground-muted")}
+        >
             {icon}
             {children}
         </Link>

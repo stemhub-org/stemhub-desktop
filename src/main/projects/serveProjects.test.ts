@@ -31,7 +31,7 @@ it("answers the app's own pages only", async () => {
     ask(PROJECTS_CHANNELS.refresh);
     ask(PROJECTS_CHANNELS.refresh, undefined, "https://elsewhere.test/");
     expect(core.refresh).toHaveBeenCalledOnce();
-    expect(ask(PROJECTS_CHANNELS.act, { type: "add_folder" }, "https://elsewhere.test/")).toMatch(/can't/);
+    expect(ask(PROJECTS_CHANNELS.act, { type: "add_folder" }, "https://elsewhere.test/")).toMatch(/ne peut pas/);
     expect(listeners.get(PROJECTS_CHANNELS.read)!({ senderFrame: null })).toBeNull();
     expect(core.act).not.toHaveBeenCalled();
 });
@@ -45,9 +45,9 @@ it("does what is asked, once the core is open", async () => {
     ask(PROJECTS_CHANNELS.act, { type: "new_branch", file: "/a.flp", versionId: ID, name: " drop\u200b ide\u0301es\u202e\n" });
     expect(core.act).toHaveBeenLastCalledWith({ type: "new_branch", file: "/a.flp", versionId: ID, name: "drop id\u00e9es" }, expect.anything(), expect.anything());
     const calls = core.act.mock.calls.length;
-    for (const wrong of [null, { type: "delete" }, { type: "new_branch", file: "/a.flp", versionId: ID, name: " \u200b" }, { type: "replace_main", projectId: ID, branchId: ID, versionId: ID, mainId: ID }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "new_project", file: "/a.flp" }, { type: "new_project", file: "/a.flp", unsent: -1 }, { type: "seen_own_branch", projectId: "../x" }, { type: "answer", file: "/a.flp" }, { type: "dismiss" }, { type: "send_files", files: "/a.flp" }, { type: "send_files", files: Array.from({ length: MAX_FOUND + 1 }, () => "/a.flp") }, { type: "choose_restore_folder" }, ...[{ kind: "continue" }, { kind: "new_branch", name: " " }, { kind: "new_branch", name: "x".repeat(256) }, { kind: "delete" }, undefined].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: null, then, isOpened: false })), { type: "restore_version", projectId: ID, versionId: ID, number: 0, then: { kind: "listen" }, isOpened: false }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/can't/);
+    for (const wrong of [null, { type: "delete" }, { type: "new_branch", file: "/a.flp", versionId: ID, name: " \u200b" }, { type: "replace_main", projectId: ID, branchId: ID, versionId: ID, mainId: ID }, { type: "restore", projectId: "../x" }, { type: "open", file: 3 }, { type: "new_project", file: "/a.flp" }, { type: "new_project", file: "/a.flp", unsent: -1 }, { type: "seen_own_branch", projectId: "../x" }, { type: "answer", file: "/a.flp" }, { type: "dismiss" }, { type: "send_files", files: "/a.flp" }, { type: "send_files", files: Array.from({ length: MAX_FOUND + 1 }, () => "/a.flp") }, { type: "choose_restore_folder" }, ...[{ kind: "continue" }, { kind: "new_branch", name: " " }, { kind: "new_branch", name: "x".repeat(256) }, { kind: "delete" }, undefined].map((then) => ({ type: "restore_version", projectId: ID, versionId: ID, number: null, then, isOpened: false })), { type: "restore_version", projectId: ID, versionId: ID, number: 0, then: { kind: "listen" }, isOpened: false }, { type: "set_message", versionId: ID, message: "x".repeat(501) }]) expect(ask(PROJECTS_CHANNELS.act, wrong)).toMatch(/ne peut pas/);
     isOpen = false;
-    expect(ask(PROJECTS_CHANNELS.act, actions[0])).toMatch(/can't/);
+    expect(ask(PROJECTS_CHANNELS.act, actions[0])).toMatch(/ne peut pas/);
     expect(ask(PROJECTS_CHANNELS.read)).toBeNull();
     expect(core.act).toHaveBeenCalledTimes(calls);
 });

@@ -77,7 +77,7 @@ export class NewFolder {
     async complete(): Promise<void> {
         // Marks a project of its own, which a save from a folder around it leaves out.
         await writeFile(join(this.partial, RESTORED_COPY_MARKER), this.versionId, { flush: true });
-        if (await exists(this.final)) throw new RestoreError("folder_taken", `${this.final} appeared during the restore. Try again.`);
+        if (await exists(this.final)) throw new RestoreError("folder_taken", `${this.final} est apparu pendant la restauration. Réessaie.`);
         await renameFolder(this.partial, this.final);
         this.end();
         // Last, so that a crash never leaves a partial folder that isn't known as one.
@@ -100,7 +100,7 @@ export class NewFolder {
     }
 }
 
-const unwritable = (folder: string, cause: unknown) => new RestoreError("folder_unwritable", `StemHub can't write in ${folder}.`, { cause });
+const unwritable = (folder: string, cause: unknown) => new RestoreError("folder_unwritable", `StemHub ne peut pas écrire dans ${folder}.`, { cause });
 
 /** Windows refuses while an antivirus is reading the new files. */
 async function renameFolder(from: string, to: string): Promise<void> {

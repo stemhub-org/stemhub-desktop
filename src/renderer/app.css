@@ -1,0 +1,97 @@
+/* What the app's own pages add to the website's look. Its colours and shapes come from there. */
+
+/* A window is smaller than a browser: its titles are too. */
+.studio .app-page :is(.section-heading, .project-title) {
+    font-size: clamp(33px, 3.6vw, 46px);
+}
+
+/* A panel over the page, as the website's menus: under a button, or in a window of its own. */
+.studio .floating {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 24px 80px #0003;
+}
+.studio .under-button {
+    animation: studio-pop 0.23s var(--movement);
+}
+
+.studio .card {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+}
+
+.studio .switch-knob {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    width: 36px;
+    height: 22px;
+    padding: 3px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--foreground) 46%, var(--surface));
+    transition: background 0.2s;
+}
+.studio .switch-knob::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: translate 0.2s var(--movement);
+}
+.studio [aria-checked="true"] > .switch-knob {
+    background: var(--foreground);
+}
+.studio [aria-checked="true"] > .switch-knob::before {
+    translate: 14px 0;
+}
+
+.studio .project-tile {
+    transition:
+        box-shadow 0.22s,
+        transform 0.26s var(--movement);
+}
+.studio .project-tile:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 32px #0002;
+}
+/* A dialog opened from a card is measured from the page, not from the card. */
+.studio .project-tile:has([role="dialog"]) {
+    transform: none;
+}
+.studio .project-tile .print {
+    width: 100%;
+    height: 124px;
+    border-radius: 10px;
+}
+.studio .side-projects .print {
+    width: 36px;
+    height: 36px;
+}
+
+/* On a card, as the panels under it; a branch is written as its name was typed. */
+.studio .lanes {
+    --background: var(--surface);
+}
+.studio .lanes > .border {
+    border-radius: 10px;
+    background: var(--surface);
+}
+.studio .lanes [data-lane-head],
+.studio .lanes .uppercase {
+    text-transform: none;
+}
+
+/* The website gives a change the whole width of its page; here it shares it with the history. */
+.studio .version-detail .change-row {
+    grid-template-columns: minmax(80px, 1fr) minmax(80px, 1.2fr) 72px auto;
+    gap: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .studio .project-tile:hover {
+        transform: none;
+    }
+}

@@ -1,12 +1,12 @@
-import { useEffect, useRef, type ComponentType } from "react";
+import { useEffect, useRef } from "react";
+import { Globe, Monitor, type LucideIcon } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
 import { HOMES, modeOf, type Mode } from "../modes";
-import { GlobeIcon, LaptopIcon } from "./ModeIcons";
 
-const SIDES: readonly { mode: Mode; name: string; Icon: ComponentType }[] = [
-    { mode: "local", name: "Local", Icon: LaptopIcon },
-    { mode: "web", name: "Web", Icon: GlobeIcon },
+const SIDES: readonly { mode: Mode; name: string; Icon: LucideIcon }[] = [
+    { mode: "local", name: "Local", Icon: Monitor },
+    { mode: "web", name: "Web", Icon: Globe },
 ];
 
 /** The projects on this computer, or the website. Each side opens on the page left there. */
@@ -21,7 +21,7 @@ export function ModeSwitch() {
     }, [current, pathname, search]);
 
     return (
-        <div role="group" aria-label="Mode" className="flex border border-line p-px [app-region:no-drag]">
+        <div role="group" aria-label="Mode" className="mode-switch [app-region:no-drag]">
             {SIDES.map(({ mode, name, Icon }) => (
                 <button
                     key={mode}
@@ -30,12 +30,9 @@ export function ModeSwitch() {
                     onClick={() => {
                         if (mode !== current) void navigate(pages.current[mode]);
                     }}
-                    className={cn(
-                        "relative flex h-7.5 items-center gap-2 px-3.5 caps-label focus-corners",
-                        mode === current ? "bg-primary text-primary-foreground" : "text-foreground-muted hover:text-foreground"
-                    )}
+                    className={cn("flex h-7 items-center gap-2 px-3 caps-label", mode !== current && "text-foreground-muted hover:text-foreground")}
                 >
-                    <Icon />
+                    <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
                     {name}
                 </button>
             ))}

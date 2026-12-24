@@ -48,11 +48,11 @@ afterEach(() => void vi.useRealTimers());
 describe("the corner box's page", () => {
     it("says what was saved, and goes away by itself", async () => {
         await open();
-        expect(screen.getByText("Saved as v16 · Night Drive")).toBeTruthy();
+        expect(screen.getByText("Enregistré : v16 · Night Drive")).toBeTruthy();
         expect(resize).toHaveBeenCalled();
         // The DAW keeps the keyboard.
         expect(document.activeElement).toBe(document.body);
-        expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /Ajouter/ })).toBeNull();
         // The name React listens to where animations don't exist, as in jsdom.
         fireEvent(screen.getByTestId("time"), new Event("webkitAnimationEnd", { bubbles: true }));
         expect(close).not.toHaveBeenCalled();
@@ -64,14 +64,14 @@ describe("the corner box's page", () => {
         await open(null);
         expect(document.body.textContent).toBe("");
         act(() => show({ ...V16, number: null }));
-        expect(screen.getByText("Saved · Night Drive")).toBeTruthy();
+        expect(screen.getByText("Enregistré · Night Drive")).toBeTruthy();
         act(() => show(V16));
-        expect(screen.getByText("Saved as v16 · Night Drive")).toBeTruthy();
+        expect(screen.getByText("Enregistré : v16 · Night Drive")).toBeTruthy();
     });
 
     it("stays while the user writes, then adds the message and goes", async () => {
         await open();
-        fireEvent.click(screen.getByText(/Saved as/));
+        fireEvent.click(screen.getByText(/Enregistré : /));
         expect(document.activeElement).toBe(field());
         expect(screen.queryByTestId("time")).toBeNull();
         write(" 808 slide ");
@@ -79,7 +79,7 @@ describe("the corner box's page", () => {
         expect(screen.queryByTestId("time")).toBeNull();
         await submit();
         expect(addMessage).toHaveBeenCalledExactlyOnceWith("a", "808 slide");
-        expect(screen.getByRole("status").textContent).toBe("Message added to v16");
+        expect(screen.getByRole("status").textContent).toBe("Message ajouté à v16");
         await pass(1_900);
         expect(close).not.toHaveBeenCalled();
         await pass(100);
@@ -90,8 +90,8 @@ describe("the corner box's page", () => {
     it("counts again when the user leaves without writing", async () => {
         await open();
         act(() => field().focus());
-        expect(screen.getByRole("button", { name: /Add/ })).toBeTruthy();
-        fireEvent.blur(field(), { relatedTarget: screen.getByRole("button", { name: /Add/ }) });
+        expect(screen.getByRole("button", { name: /Ajouter/ })).toBeTruthy();
+        fireEvent.blur(field(), { relatedTarget: screen.getByRole("button", { name: /Ajouter/ }) });
         expect(screen.queryByTestId("time")).toBeNull();
         act(() => field().blur());
         expect(screen.getByTestId("time")).toBeTruthy();
@@ -99,7 +99,7 @@ describe("the corner box's page", () => {
 
     it.each([
         ["Escape", () => fireEvent.keyDown(field(), { key: "Escape" })],
-        ["the close button", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
+        ["the close button", () => fireEvent.click(screen.getByRole("button", { name: "Fermer" }))],
         ["Enter without a message", () => fireEvent.submit(field().closest("form")!)],
     ])("closes with %s", async (_name, leave) => {
         await open();
@@ -116,7 +116,7 @@ describe("the corner box's page", () => {
         await open();
         write("808 slide");
         await submit();
-        expect(screen.getByRole("alert").textContent).toBe("Not added to v16. Can't reach StemHub.");
+        expect(screen.getByRole("alert").textContent).toBe("Message pas ajouté à v16. Can't reach StemHub.");
         expect(field().value).toBe("808 slide");
         await submit();
         expect(screen.getByRole("status")).toBeTruthy();
@@ -135,7 +135,7 @@ describe("the corner box's page", () => {
 
     it.each([
         ["added", null, "", undefined],
-        ["refused", "Try again.", "for v16", "Not added to v16. Try again."],
+        ["refused", "Try again.", "for v16", "Message pas ajouté à v16. Try again."],
     ])("doesn't mix up two versions when a save comes while a message is being sent, then %s", async (_name, answer, text, error) => {
         const adding = Promise.withResolvers<string | null>();
         addMessage.mockReturnValueOnce(adding.promise);
@@ -145,9 +145,9 @@ describe("the corner box's page", () => {
         await submit();
         expect(addMessage).toHaveBeenCalledOnce();
         act(() => show({ ...V16, versionId: "b", number: 17 }));
-        expect(screen.getByText("Saved as v16 · Night Drive")).toBeTruthy();
+        expect(screen.getByText("Enregistré : v16 · Night Drive")).toBeTruthy();
         await act(async () => adding.resolve(answer));
-        expect(screen.getByText("Saved as v17 · Night Drive")).toBeTruthy();
+        expect(screen.getByText("Enregistré : v17 · Night Drive")).toBeTruthy();
         expect(field().value).toBe(text);
         expect(screen.queryByRole("alert")?.textContent).toBe(error);
         expect(screen.queryByRole("status")).toBeNull();
@@ -161,7 +161,7 @@ describe("the corner box's page", () => {
         write("");
         await submit();
         expect(addMessage).toHaveBeenCalledExactlyOnceWith("a", "");
-        expect(screen.getByRole("status").textContent).toBe("Message removed from v16");
+        expect(screen.getByRole("status").textContent).toBe("Message retiré de v16");
         // Asked again before the box is gone.
         act(() => show({ ...V16, asked: 2 }));
         await pass(3_000);
@@ -182,22 +182,22 @@ describe("the corner box's page", () => {
 
     it("says the first time that the DAW keeps the keyboard", async () => {
         await open({ ...V16, keptBy: "Some DAW" });
-        expect(screen.getByText("Click to type. Some DAW keeps the keyboard.")).toBeTruthy();
+        expect(screen.getByText("Clique pour écrire. Some DAW garde le clavier.")).toBeTruthy();
         act(() => field().focus());
-        expect(screen.queryByText(/Click to type/)).toBeNull();
+        expect(screen.queryByText(/Clique pour écrire/)).toBeNull();
         act(() => show(V16));
         act(() => field().blur());
-        expect(screen.queryByText(/Click to type/)).toBeNull();
+        expect(screen.queryByText(/Clique pour écrire/)).toBeNull();
     });
 
     it("tells that the version went on a new branch", async () => {
         await open();
-        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        fireEvent.click(screen.getByRole("button", { name: "Fermer" }));
         act(() => show({ ...V16, number: 1, ownBranch: { name: "main-2", from: "main" } }));
         await pass(1_000);
         expect(close).not.toHaveBeenCalled();
-        expect(screen.getByText(/main has later versions/).textContent).toContain("main-2");
+        expect(screen.getByText(/Mix original » a des versions plus récentes/).textContent).toContain("main-2");
         act(() => show({ ...V16, number: 1, ownBranch: { name: "main-2", from: null } }));
-        expect(screen.getByText(/Its branch was deleted/)).toBeTruthy();
+        expect(screen.getByText(/Sa variante a été supprimée/)).toBeTruthy();
     });
 });

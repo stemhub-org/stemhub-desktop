@@ -53,7 +53,8 @@ Push the Stemhub commit first: nobody else could get it otherwise.
 - **Next.js is not in the app.** `next/link` and `next/navigation` are replaced by adapters on React Router (`src/renderer/next/`), so `Link`, `useRouter`, `usePathname` and `useSearchParams` work as in Next.js.
 - **Same paths as the website.** `src/renderer/routes.tsx` puts each page and its layout on its web path (`/dashboard`, `/projects?id=…`). The landing redirects to `/local`, where the app opens; beta, terms and privacy open in the browser.
 - **One copy of each dependency.** The web app's files take their dependencies from this repository (`rendererDedupe`), so add a dependency the pages use here too.
-- **The web's styles.** `src/renderer/styles.css` imports `stemhub/frontend/app/globals.css` and declares the fonts the web loads with `next/font`.
+- **The web's styles.** `src/renderer/styles.css` imports `stemhub/frontend/app/globals.css` and declares the fonts the web loads with `next/font`. `src/renderer/studio.ts` loads the rest of the web's look (what applies under `.studio`), then `app.css`: only what the app's own pages add. Change the look on the web first; the app follows with its submodule. Pictures come from `stemhub/frontend/public`.
+- **Words.** Everything on screen is in French, with the terms of `stemhub/docs/SPECIFICATION.md` (§19). Show a branch's name with `branchDisplayName`, or `inText` (`src/shared/branches.ts`) inside a sentence: `main` is never shown as is.
 - **What differs.** A page can check `IS_DESKTOP` (`stemhub/frontend/lib/platform.ts`). Only the sign-in page does, for its title. The web app's `components/GoogleSignIn.tsx` is replaced by `src/renderer/BrowserSignIn.tsx`: the app signs in through the browser.
 
 ## App core

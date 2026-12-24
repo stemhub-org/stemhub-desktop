@@ -1,5 +1,7 @@
 import { useId } from "react";
 import { ChevronDown, GitBranch, Plus } from "lucide-react";
+import { buttonClasses } from "@/components/ui/Button";
+import { branchDisplayName } from "@/lib/branchName";
 import { cn } from "@/lib/utils";
 import { usePopover } from "../../usePopover";
 
@@ -11,7 +13,7 @@ interface Props {
     onPick: (branchId: string) => void;
     /** From the version shown. null: not now. */
     onNew: (() => void) | null;
-    /** "Once V3 is on StemHub.", or null. */
+    /** "Une fois V3 sur StemHub.", or null. */
     whyNotNew: string | null;
 }
 
@@ -30,17 +32,17 @@ export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew }: 
                 ref={button}
                 type="button"
                 aria-expanded={isOpen}
-                aria-label={`Branch: ${shown.name}`}
+                aria-label={`Variante : ${branchDisplayName(shown.name)}`}
                 onClick={() => setIsOpen(!isOpen)}
-                className="relative flex h-9 max-w-60 items-center gap-2 border border-foreground px-3 caps-label focus-corners hover:bg-foreground/5"
+                className={cn(buttonClasses("secondary"), "max-w-60 gap-2.5")}
             >
-                <GitBranch size={14} aria-hidden="true" className="shrink-0" />
-                <span className="truncate">{shown.name}</span>
-                <ChevronDown size={14} aria-hidden="true" className={cn("shrink-0", isOpen && "rotate-180")} />
+                <GitBranch size={16} aria-hidden="true" className="shrink-0" />
+                <span className="truncate">{branchDisplayName(shown.name)}</span>
+                <ChevronDown size={16} aria-hidden="true" className={cn("shrink-0", isOpen && "rotate-180")} />
             </button>
             {isOpen && (
-                <div className="absolute top-[calc(100%+0.25rem)] right-0 z-20 w-max max-w-72 min-w-full border-[1.5px] border-foreground bg-background shadow-[5px_5px_0_var(--panel-shadow)]">
-                    <ul aria-label="Branches" className="max-h-80 overflow-y-auto py-1">
+                <div className="floating under-button absolute top-[calc(100%+0.5rem)] right-0 z-20 w-max max-w-72 min-w-full overflow-hidden">
+                    <ul aria-label="Variantes" className="max-h-80 overflow-y-auto p-1.5">
                         {branches.map(({ id, name }) => (
                             <li key={id}>
                                 <button
@@ -48,29 +50,31 @@ export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew }: 
                                     aria-current={id === shown.id ? "true" : undefined}
                                     onClick={() => close(() => onPick(id))}
                                     className={cn(
-                                        "flex h-10 w-full items-center gap-2 px-3 text-left text-sm hover:bg-background-tertiary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground",
-                                        id === shown.id ? "font-bold" : "text-foreground-muted hover:text-foreground",
+                                        "flex h-10 w-full items-center gap-2.5 rounded-[11px]! px-3 text-left text-sm hover:bg-background-secondary focus-visible:-outline-offset-2!",
+                                        id === shown.id ? "bg-background-tertiary font-semibold" : "text-foreground-muted hover:text-foreground",
                                     )}
                                 >
                                     <GitBranch size={14} aria-hidden="true" className="shrink-0" />
-                                    <span className="truncate">{name}</span>
+                                    <span className="truncate">{branchDisplayName(name)}</span>
                                     {" "}
-                                    {here.has(id) && <span className="ml-auto shrink-0 pl-3 text-xs font-normal text-foreground-muted">On this computer</span>}
+                                    {here.has(id) && <span className="ml-auto shrink-0 pl-3 text-xs font-normal text-foreground-muted">Sur cet ordinateur</span>}
                                 </button>
                             </li>
                         ))}
                     </ul>
+                    <div className="border-t border-line p-1.5">
                     <button
                         type="button"
                         disabled={onNew === null}
                         aria-describedby={whyNotNew !== null ? whyId : undefined}
                         onClick={() => onNew && close(onNew)}
-                        className="flex h-11 w-full items-center gap-2 border-t border-line px-3 text-left caps-label hover:bg-background-tertiary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground disabled:opacity-40"
+                        className="flex h-10 w-full items-center gap-2.5 rounded-[11px]! px-3 text-left caps-label hover:bg-background-secondary focus-visible:-outline-offset-2! disabled:opacity-40"
                     >
                         <Plus size={14} aria-hidden="true" className="shrink-0" />
-                        New branch
+                        Nouvelle variante
                     </button>
-                    {whyNotNew !== null && <p id={whyId} className="px-3 pb-2.5 text-xs text-foreground-muted">{whyNotNew}</p>}
+                    {whyNotNew !== null && <p id={whyId} className="px-3 pb-2 text-xs text-foreground-muted">{whyNotNew}</p>}
+                    </div>
                 </div>
             )}
         </div>
