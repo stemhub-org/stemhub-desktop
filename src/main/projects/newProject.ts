@@ -27,14 +27,14 @@ export class NewProjects {
 
     private async run(key: string, copy: WorkingCopy, unsent: number, api: Api): Promise<void> {
         const { file, account, project_id: goneId } = copy;
-        if (!isFollowed(copy)) throw new Refused(`StemHub saves no versions of ${basename(file)}.`);
-        if ((await api.listProjects()).some(({ id }) => id === goneId)) throw new Refused("This project is on StemHub again.");
+        if (!isFollowed(copy)) throw new Refused(`StemHub n’enregistre pas les versions de ${basename(file)}.`);
+        if ((await api.listProjects()).some(({ id }) => id === goneId)) throw new Refused("Ce projet est de nouveau sur StemHub.");
         const project = this.made.get(key) ?? (await api.createProject(projectNameFor(file)));
         this.made.set(key, project);
         const main = mainOf(await api.listBranches(project.id));
         if (!main) throw new Error("The new project has no branch.");
         const isMoved = await this.queue.moveToProject({ account, goneId, projectId: project.id, branchId: main.id, file, unsent });
-        if (!isMoved) throw new Refused(`${basename(file)} was saved meanwhile. Try again.`);
+        if (!isMoved) throw new Refused(`${basename(file)} a été sauvegardé entre-temps. Réessaie.`);
         this.made.delete(key);
         // Now, even if auto-save is paused: the user was told so.
         await this.queue.save({ projectFile: file, message: null });

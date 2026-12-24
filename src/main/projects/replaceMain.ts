@@ -7,6 +7,7 @@ import { ApiError } from "../api/errors";
 import type { Branch, PullRequest } from "../api/schemas";
 import type { SaveQueue } from "../saves";
 import { isFollowed, type WorkingCopy } from "../workingCopies";
+import { inText } from "../../shared/branches";
 import { Refused } from "./refused";
 
 type Api = Pick<ApiClient, "listBranches" | "listVersions" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest">;
@@ -20,15 +21,15 @@ export async function replaceMain(asked: ReplaceMain, account: string, copies: r
     const { projectId, branchId, versionId, mainId } = asked;
     const branches = await api.listBranches(projectId);
     const [branch, main] = [branchId, mainId].map((wanted) => branches.find(({ id }) => id === wanted));
-    if (!branch || !main || branch === main) throw new Refused("This branch isn't in this project anymore.");
+    if (!branch || !main || branch === main) throw new Refused("Cette variante n’est plus dans ce projet.");
     if (queue.list().some(({ save }) => save.branch_id === branch.id || save.branch_id === main.id)) {
-        throw new Refused(`Some versions of ${branch.name} or ${main.name} aren't on StemHub yet. Try again once they are.`);
+        throw new Refused(`Des versions ${inText(branch.name, "du")} ou ${inText(main.name, "du")} ne sont pas encore sur StemHub. Réessaie une fois envoyées.`);
     }
     const madeId = (await madeFrom(versionId, main, api)) ?? (await propose(asked, account, branch, main, api));
     const holding = copies.filter((copy) => copy.project_id === projectId && copy.branch_id === branch.id && copy.version_id === versionId && isFollowed(copy));
     const stayed: string[] = [];
     for (const { file } of holding) if (madeId === null || !(await queue.moveToBranch(file, versionId, main.id, madeId))) stayed.push(basename(file));
-    if (stayed.length > 0) throw new Refused(`${main.name} is replaced, but ${stayed.join(", ")} was saved meanwhile and stays on ${branch.name}.`);
+    if (stayed.length > 0) throw new Refused(`${inText(main.name, "Le")} est remplacé, mais ${stayed.join(", ")} a été sauvegardé entre-temps et reste sur ${inText(branch.name)}.`);
 }
 
 /** main's last version when it was made from this one: the answer was lost, or there is nothing to replace. */
@@ -46,12 +47,12 @@ async function propose({ projectId, versionId, mainVersionId }: ReplaceMain, acc
     const isOld = open !== undefined && open.target_head_version_id !== mainVersionId;
     if (isOld && open.created_by === account) await api.closePullRequest(open.id);
     else if (isOld) {
-        throw new Refused(`A proposal of ${branch.name} for ${main.name} is open already, and ${main.name} changed since. Decline it in Web, then try again.`);
+        throw new Refused(`Une proposition ${inText(branch.name, "du")} est déjà ouverte, et ${inText(main.name)} a changé depuis. Refuse-la dans Web, puis réessaie.`);
     }
     const known = isOld ? undefined : open;
-    const proposal = known ?? (await api.createPullRequest(projectId, { source: branch.id, target: main.id, title: `Replace ${main.name} with ${branch.name}`.slice(0, MAX_TITLE_LENGTH) }));
+    const proposal = known ?? (await api.createPullRequest(projectId, { source: branch.id, target: main.id, title: `Remplacer ${inText(main.name)} par ${inText(branch.name)}`.slice(0, MAX_TITLE_LENGTH) }));
     try {
-        if (proposal.target_head_version_id !== mainVersionId) throw new Refused(`Someone saved on ${main.name} meanwhile. Look at it first, then try again.`);
+        if (proposal.target_head_version_id !== mainVersionId) throw new Refused(`Une version a été enregistrée sur ${inText(main.name)} entre-temps. Regarde-la d’abord, puis réessaie.`);
         await api.acceptPullRequest(proposal.id, versionId);
     } catch (error) {
         // It may be accepted: found again next time.

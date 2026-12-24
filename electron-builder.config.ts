@@ -39,7 +39,7 @@ const config: Configuration = {
         extendInfo: Object.fromEntries(
             ["DocumentsFolder", "DesktopFolder", "DownloadsFolder", "RemovableVolumes", "NetworkVolumes"].map((place) => [
                 `NS${place}UsageDescription`,
-                "StemHub saves the music projects you keep here, with their samples.",
+                "StemHub enregistre les projets musicaux que tu gardes ici, avec leurs samples.",
             ]),
         ),
     },

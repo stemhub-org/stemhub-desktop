@@ -120,7 +120,7 @@ describe.skipIf(!baseUrl)("a save on the StemHub API", () => {
         const own = branches.find(({ id }) => id !== main.id)!;
         const messages = async (branch: string) => (await api.listVersions(branch, { limit: 10 })).map(({ message }) => message);
         expect(branches).toHaveLength(2);
-        expect(own).toMatchObject({ start_version_id: first, name: expect.stringMatching(/^main \d{4}-/) });
+        expect(own).toMatchObject({ start_version_id: first, name: expect.stringMatching(/^variante \d{4}-/) });
         expect(await messages(own.id)).toEqual(["mine 3, with a message", "mine 2"]);
         expect(await versionNames(signedIn).nameOf({ ...last, branch_id: own.id }, [])).toEqual({ projectName: "Late", number: 2 });
         expect(await messages(main.id)).toEqual(["theirs", "mine 1"]);

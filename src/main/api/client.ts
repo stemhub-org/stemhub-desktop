@@ -109,7 +109,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         const refusal = await reach(response.text(), call.signal);
         if (response.redirected) {
             // The answer of the storage provider, whose refusals say nothing about the session.
-            throw new ApiError("server", "The file storage had a problem.", { status: response.status, retryable: true });
+            throw new ApiError("server", "Le stockage des fichiers a eu un problème.", { status: response.status, retryable: true });
         }
         const error = answerError(response.status, refusal);
         if (error.kind === "signed_out") onSignedOut(token);
@@ -122,7 +122,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         if (answer === undefined) throw foreignAnswerError(response.status);
         const parsed = schema.safeParse(answer);
         if (parsed.success) return parsed.data;
-        throw new ApiError("unexpected_answer", "The StemHub server gave an unexpected answer.", { status: response.status, cause: parsed.error });
+        throw new ApiError("unexpected_answer", "Le serveur StemHub a donné une réponse inattendue.", { status: response.status, cause: parsed.error });
     }
 
     /** The bytes of an answer; being cut or cancelled on the way is reported like for any request. */

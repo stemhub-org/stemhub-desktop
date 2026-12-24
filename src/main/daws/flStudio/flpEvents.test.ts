@@ -48,7 +48,7 @@ describe("readEvents", () => {
         expect(() => readEvents(header)).toThrow(ProjectReadError);
         const endless = Buffer.concat([flp([]), Buffer.alloc(2_000_002)]);
         endless.writeUInt32LE(2_000_002, 18);
-        expect(() => readEvents(endless)).toThrow("too many");
+        expect(() => readEvents(endless)).toThrow("trop d’éléments");
     });
 
     it("has a corpus to read", () => {

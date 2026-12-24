@@ -119,7 +119,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         const { account, api: own } = await users.signedIn();
         const [{ branch_id }, branches] = await Promise.all([own.getVersion(request.versionId), own.listBranches(request.projectId)]);
         // Or the saves that follow would go to another project's branch.
-        if (!branches.some(({ id }) => id === branch_id)) throw new ApiError("refused", "This version isn't in this project.");
+        if (!branches.some(({ id }) => id === branch_id)) throw new ApiError("refused", "Cette version n’est pas dans ce projet.");
         if (then?.kind === "new_branch") refuseTaken(then.name, branches);
         let branchId = (then?.kind === "continue" ? then.branchId : wantedId) ?? branch_id;
         if (branchId !== branch_id) await refuseGoingOn(branchId, request.versionId, branches, own);
@@ -149,7 +149,7 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         const text = message?.trim() || null;
         const queued = queue.list().find(({ save }) => save.version.version_id === versionId);
         const user = users.knownAccount();
-        if (queued && user !== null && queued.save.account !== user) throw new SaveError("other_account", "Another StemHub account saved this version.");
+        if (queued && user !== null && queued.save.account !== user) throw new SaveError("other_account", "Cette version vient d’un autre compte StemHub.");
         if (!(await queue.describe(versionId, text))) {
             const { api: own } = await users.signedIn();
             await own.updateMessage(versionId, text);

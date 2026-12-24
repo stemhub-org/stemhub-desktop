@@ -103,7 +103,7 @@ describe("a project the app knows", () => {
         const file = await known("Projects/Night Drive.flp");
         account = randomUUID();
         save("Projects/Night Drive.flp", "second");
-        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", candidates: [], problem: expect.stringMatching(/Another StemHub account/) }]));
+        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", candidates: [], problem: expect.stringMatching(/un autre compte StemHub/) }]));
         account = ME;
         auto.wake();
         await settled();
@@ -144,7 +144,7 @@ describe("a file it doesn't know", () => {
         // The first file is now behind: nothing is put over the copy's version.
         save("Projects/Night Drive.flp", "changed too");
         await settled();
-        expect(history()).toEqual([["Night Drive", "main: 2", "main (new): 1"]]);
+        expect(history()).toEqual([["Night Drive", "main: 2", "variante (new): 1"]]);
     });
 
     it("goes on with the project it is a new version of", async () => {
@@ -195,7 +195,7 @@ describe("a file it doesn't know", () => {
     it("waits for the network, then goes in order", async () => {
         server.listProjects.mockRejectedValueOnce(networkError("offline")).mockRejectedValueOnce(networkError("offline"));
         const file = save("Projects/Idea.flp", "one");
-        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", candidates: [], problem: "Can't reach the StemHub server." }]));
+        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", candidates: [], problem: "Le serveur StemHub ne répond pas." }]));
         save("Projects/Idea_2.flp", "two");
         await settled();
         expect(server.projects.size).toBe(2);
@@ -208,7 +208,7 @@ describe("a file it doesn't know", () => {
         await open({ retryMs: 60_000 });
         const offline = () => server.listProjects.mockRejectedValueOnce(networkError("offline"));
         const waiting = () => auto.list().map(({ file, state, problem }) => [basename(file), state, problem]);
-        const problem = "Can't reach the StemHub server.";
+        const problem = "Le serveur StemHub ne répond pas.";
         offline();
         save("Projects/Idea.flp", "one");
         await vi.waitFor(() => expect(waiting()).toEqual([["Idea.flp", "waiting", problem]]));
@@ -236,11 +236,11 @@ describe("a file it doesn't know", () => {
         const signedIn = vi.fn(async () => ({ account, api: server })).mockRejectedValueOnce(signedOutError());
         await open({ isReady: () => isReady, signedIn, retryMs: 60_000 });
         save("Projects/Idea.flp", "one");
-        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/getting ready/));
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/se prépare encore/));
         expect(signedIn).not.toHaveBeenCalled();
         isReady = true;
         auto.wake();
-        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/signed out/));
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/session est terminée/));
         auto.wake();
         await settled();
         expect(history()[1]).toEqual(["Idea", "main: 1"]);
@@ -357,7 +357,7 @@ describe("a file it isn't sure about", () => {
         await asked();
         await auto.answer(file, PROJECT);
         await settled();
-        expect(history()).toEqual([["Night Drive", "main: 1", "main (new): 1"]]);
+        expect(history()).toEqual([["Night Drive", "main: 1", "variante (new): 1"]]);
     });
 
     it("asks before sending a project saved while the app was closed", async () => {
@@ -707,7 +707,7 @@ describe("the files the user wants on StemHub", () => {
         await open({ retryMs: 60_000 });
         const file = join(process.platform === "win32" ? "Q:\\" : "/Volumes", `None ${randomUUID()}`, "Song.flp");
         await auto.send([{ file, savedAt: LONG_AGO }]);
-        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", problem: expect.stringContaining("plugged in") }]));
+        await vi.waitFor(() => expect(auto.list()).toMatchObject([{ file, state: "waiting", problem: expect.stringContaining("pas branché") }]));
         expect(wanted.list()).toHaveLength(1);
         // One that was deleted won't come back.
         await auto.send([{ file: join(root, "Projects", "Gone", "Song.flp"), savedAt: LONG_AGO }]);
@@ -720,7 +720,7 @@ describe("the files the user wants on StemHub", () => {
         await open({ isReady: () => isReady, retryMs: 60_000 });
         const one = old("Song.flp");
         await auto.send([one]);
-        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/getting ready/));
+        await vi.waitFor(() => expect(auto.list()[0]?.problem).toMatch(/se prépare encore/));
         account = randomUUID();
         expect(auto.list()).toEqual([]);
         expect(auto.isOthers(one.file)).toBe(true);
@@ -768,7 +768,7 @@ describe("the files the user wants on StemHub", () => {
     it("are left alone when nobody is signed in", async () => {
         await close();
         await open({ knownAccount: () => null });
-        await expect(auto.send([old("Song.flp")])).rejects.toThrow("signed out");
+        await expect(auto.send([old("Song.flp")])).rejects.toThrow("session est terminée");
         expect(wanted.list()).toEqual([]);
     });
 });

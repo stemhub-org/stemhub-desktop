@@ -13,7 +13,7 @@ interface IconOptions {
 export function createIcon({ folder, onClick, openApp, quit }: IconOptions): Tray {
     // macOS colours a "Template" picture for its menu bar. The taskbar of Windows doesn't: the app's own icon goes on any.
     const icon = new Tray(join(folder, process.platform === "darwin" ? "menuBarTemplate.png" : "notificationArea.png"));
-    const choices = Menu.buildFromTemplate([{ label: "Open StemHub", click: openApp }, { type: "separator" }, { label: "Quit StemHub", click: quit }]);
+    const choices = Menu.buildFromTemplate([{ label: "Ouvrir StemHub", click: openApp }, { type: "separator" }, { label: "Quitter StemHub", click: quit }]);
     icon.setToolTip("StemHub");
     icon.on("click", onClick);
     icon.on("right-click", () => icon.popUpContextMenu(choices));

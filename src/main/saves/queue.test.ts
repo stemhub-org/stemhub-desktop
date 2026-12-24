@@ -138,7 +138,7 @@ describe("SaveQueue", () => {
         offline();
         await save("one");
         await save("two");
-        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/reach/));
+        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/ne répond pas/));
         await reopen();
         await save("three");
         expect(states().map(([message]) => message)).toEqual(["one", "two", "three"]);
@@ -268,7 +268,7 @@ describe("SaveQueue", () => {
         expect(server.checkMissing).not.toHaveBeenCalled();
         account = async () => Promise.reject(signedOutError());
         queue.wake();
-        await vi.waitFor(() => expect(queue.list()[0]).toMatchObject({ state: "waiting", problem: expect.stringMatching(/signed out/) }));
+        await vi.waitFor(() => expect(queue.list()[0]).toMatchObject({ state: "waiting", problem: expect.stringMatching(/session est terminée/) }));
         account = async () => ME;
         queue.wake();
         await allSent();
@@ -300,7 +300,7 @@ describe("SaveQueue", () => {
         expect(server.branches.size).toBe(1);
         server.createVersion.mockRejectedValueOnce(new Error("bug"));
         await queue.retry(first);
-        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/went wrong/));
+        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/problème est survenu/));
         expect(logged).toHaveBeenCalledOnce();
         await queue.retry(first);
         await allSent();
@@ -333,7 +333,7 @@ describe("SaveQueue", () => {
         expect(await queue.discard(first)).toBe(false);
         offline();
         answer();
-        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/reach/));
+        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/ne répond pas/));
         expect(await queue.discard(first)).toBe(false);
         expect(copies.find(file)).toMatchObject({ version_id: first });
         online();
@@ -352,7 +352,7 @@ describe("SaveQueue", () => {
     it("never sends a save being forgotten, even waiting for its turn", async () => {
         offline();
         const first = await save("one");
-        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/reach/));
+        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/ne répond pas/));
         writeFileSync(file, "two");
         const saving = queue.save({ projectFile: file, message: "two" });
         const forgetting = queue.discard(first);
@@ -434,7 +434,7 @@ describe("a project that is gone", () => {
 });
 
 describe("a save on an outdated version", () => {
-    const NAME = /^main \d{4}-\d\d-\d\d \d\d\.\d\d$/;
+    const NAME = /^variante \d{4}-\d\d-\d\d \d\d\.\d\d$/;
     const ownBranch = () => [...server.branches.entries()].find(([id]) => id !== MAIN)!;
 
     it("goes on a new branch, with those that follow", async () => {
@@ -471,7 +471,7 @@ describe("a save on an outdated version", () => {
         // No second try before the restart.
         await reopen({ retryDelays: [60_000] });
         await save("two");
-        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/reach/));
+        await vi.waitFor(() => expect(queue.list()[0]?.problem).toMatch(/ne répond pas/));
         await reopen();
         await allSent();
         expect(server.branches.size).toBe(2);
@@ -486,7 +486,7 @@ describe("a save on an outdated version", () => {
         await save("two");
         await allSent();
         const [id, { name, start }] = ownBranch();
-        expect(name).toMatch(/^Save /);
+        expect(name).toMatch(/^Sauvegarde /);
         expect(start).toBeNull();
         expect(copies.find(file)?.split_from).toBeUndefined();
         expect(server.messagesOf(id)).toEqual(["two"]);

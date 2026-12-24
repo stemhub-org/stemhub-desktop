@@ -112,15 +112,15 @@ describe("the updates of the app", () => {
 
     it("say what was found when the user asks", async () => {
         serve();
-        expect(await ask(UPDATES_CHANNELS.check)).toBe("StemHub is up to date.");
+        expect(await ask(UPDATES_CHANNELS.check)).toBe("StemHub est à jour.");
         const failed = Promise.reject(new Error("cut"));
         updater.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: "2.0.0" }, downloadPromise: failed });
-        expect(await ask(UPDATES_CHANNELS.check)).toBe("StemHub 2.0.0 is downloading. It will show here once ready.");
+        expect(await ask(UPDATES_CHANNELS.check)).toBe("StemHub 2.0.0 se télécharge. Il s’affichera ici une fois prêt.");
         updater.checkForUpdates.mockRejectedValueOnce(new Error("offline"));
-        expect(await ask(UPDATES_CHANNELS.check)).toMatch(/Couldn't look/);
+        expect(await ask(UPDATES_CHANNELS.check)).toMatch(/Impossible de chercher/);
         // Not an installed app.
         updater.checkForUpdates.mockResolvedValueOnce(null);
-        expect(await ask(UPDATES_CHANNELS.check)).toMatch(/installed app/);
+        expect(await ask(UPDATES_CHANNELS.check)).toMatch(/app installée/);
         updater.emit("update-downloaded", { version: "2.0.0" });
         expect(await ask(UPDATES_CHANNELS.check)).toBeNull();
     });

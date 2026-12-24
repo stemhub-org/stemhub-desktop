@@ -38,7 +38,7 @@ it("opens the menu, or the system's own with a right click", () => {
     expect(onClick).toHaveBeenCalledOnce();
     icon.listeners.get("right-click")!();
     const [choices] = icon.popUpContextMenu.mock.calls[0]!;
-    expect(choices.map(({ label }: { label?: string }) => label)).toEqual(["Open StemHub", undefined, "Quit StemHub"]);
+    expect(choices.map(({ label }: { label?: string }) => label)).toEqual(["Ouvrir StemHub", undefined, "Quitter StemHub"]);
     choices[0].click();
     choices[2].click();
     expect(openApp).toHaveBeenCalledOnce();

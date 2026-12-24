@@ -58,7 +58,7 @@ async function downloadOnce({ sha256, size, file }: Wanted, { api, projectId, si
     throw received < size ? networkError(new Error("The download stopped early.")) : damaged();
 }
 
-const damaged = () => new RestoreError("damaged_file", "A file of this version is not the one that was saved, so the version was not restored.");
+const damaged = () => new RestoreError("damaged_file", "Un fichier de cette version n’est pas celui qui a été enregistré : la version n’a pas été restaurée.");
 
 /** Copies a file that should be the same. false: it isn't, or can't be read, and nothing is left of it. */
 export async function copyIfSame(source: string, { sha256, file }: Wanted): Promise<boolean> {

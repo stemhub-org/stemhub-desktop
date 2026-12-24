@@ -132,10 +132,10 @@ export class SaveQueue {
             signal?.throwIfAborted();
             const { store, workingCopies, documents, sharedFolders, knownAccount } = this.options;
             const copy = workingCopies.find(projectFile);
-            if (!copy) throw new SaveError("not_linked", "Choose the StemHub project this file belongs to before saving it.");
+            if (!copy) throw new SaveError("not_linked", "Choisis d’abord à quel projet StemHub appartient ce fichier.");
             await refuseUnchanged(copy);
             const user = knownAccount();
-            if (user !== null && user !== copy.account) throw new SaveError("other_account", "Another StemHub account saves this file. Sign in with it, or choose a project of yours.");
+            if (user !== null && user !== copy.account) throw new SaveError("other_account", "Ce fichier est suivi par un autre compte StemHub. Connecte-toi avec ce compte, ou choisis un de tes projets.");
             const request = {
                 projectFile,
                 message,
@@ -386,7 +386,7 @@ export class SaveQueue {
     private afterFailure(id: string, error: unknown): Partial<Item> {
         const failures = (this.find(id)?.failures ?? 0) + 1;
         const isKnown = error instanceof ApiError || error instanceof SaveError || error instanceof BranchRefused;
-        const problem = isKnown ? error.message : "Something went wrong while sending this save.";
+        const problem = isKnown ? error.message : "Un problème est survenu pendant l’envoi de cette version.";
         if (!isKnown) console.error("Couldn't send a save:", error);
         if (!canRetry(error)) return { state: "failed", problem, progress: null, failures, isBranchRefused: error instanceof BranchRefused, mayExist: false };
         const { retryDelays = RETRY_DELAYS_MS } = this.options;
@@ -491,5 +491,5 @@ async function refuseUnchanged({ file, sha256 }: WorkingCopy): Promise<void> {
     if (sha256 === null) return;
     // A file that can't be read is reported by the save itself.
     const current = await sha256OfFile(file).catch(() => null);
-    if (current === sha256) throw new SaveError("unchanged", "Nothing changed since the last version. Save the project in your DAW first.");
+    if (current === sha256) throw new SaveError("unchanged", "Rien n’a changé depuis la dernière version. Sauvegarde d’abord le projet dans ton logiciel.");
 }

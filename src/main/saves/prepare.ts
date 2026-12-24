@@ -46,7 +46,7 @@ export async function prepareSave(request: SaveRequest, options: PrepareOptions)
     const { projectFile } = request;
     const { store, documents, sharedFolders, signal, onProgress } = options;
     const daw = dawFor(projectFile);
-    if (!daw) throw new SaveError("not_a_project", `${basename(projectFile)} is not a project StemHub can save.`);
+    if (!daw) throw new SaveError("not_a_project", `${basename(projectFile)} n’est pas un projet que StemHub peut enregistrer.`);
 
     return store.collect(
         async (add) => {
@@ -67,7 +67,7 @@ async function copyProject(projectFile: string, add: AddFile): Promise<Copy> {
         return await add(projectFile);
     } catch (cause) {
         if (!(cause instanceof FileUnreadable)) throw cause;
-        throw new SaveError("project_unreadable", `${basename(projectFile)} can't be read. Check that it is still there.`, { cause });
+        throw new SaveError("project_unreadable", `${basename(projectFile)} est illisible. Vérifie qu’il est toujours là.`, { cause });
     }
 }
 

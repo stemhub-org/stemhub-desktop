@@ -47,14 +47,14 @@ describe("BrowserSignIn", () => {
     });
 
     it("says to start again when nothing waits, as after the app was closed", async () => {
-        expect(await signIn.finish("a.b.c")).toEqual({ isSignedIn: false, problem: expect.stringContaining("Sign in with your browser") });
+        expect(await signIn.finish("a.b.c")).toEqual({ isSignedIn: false, problem: expect.stringContaining("Se connecter via le navigateur") });
         expect(exchange).not.toHaveBeenCalled();
     });
 
     it("says what went wrong, and still takes the next link", async () => {
-        exchange.mockRejectedValueOnce(new ApiError("network", "Can't reach the StemHub server."));
+        exchange.mockRejectedValueOnce(new ApiError("network", "Le serveur StemHub ne répond pas."));
         void signIn.start();
-        expect(await signIn.finish("a.b.c")).toEqual({ isSignedIn: false, problem: "Can't reach the StemHub server." });
+        expect(await signIn.finish("a.b.c")).toEqual({ isSignedIn: false, problem: "Le serveur StemHub ne répond pas." });
         expect(session.save).not.toHaveBeenCalled();
         expect(await signIn.finish("d.e.f")).toEqual(SIGNED_IN);
     });
@@ -64,7 +64,7 @@ describe("BrowserSignIn", () => {
         const answer = signIn.start();
         const challenge = challengeOpened();
         vi.setSystemTime(Date.now() + 11 * 60_000);
-        expect((await signIn.finish("a.b.c")).problem).toContain("has ended");
+        expect((await signIn.finish("a.b.c")).problem).toContain("a expiré");
         expect(await answer).toBeNull();
         expect(exchange).not.toHaveBeenCalled();
         void signIn.start();
@@ -96,9 +96,9 @@ describe("BrowserSignIn", () => {
     it("says when the browser can't be opened", async () => {
         const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
         open.mockRejectedValueOnce(new Error("none"));
-        expect(await signIn.start()).toContain("browser");
+        expect(await signIn.start()).toContain("navigateur");
         exchange.mockRejectedValueOnce(new Error("bug"));
-        expect((await signIn.finish("a.b.c")).problem).toBe("Something went wrong. Try again.");
+        expect((await signIn.finish("a.b.c")).problem).toBe("Un problème est survenu. Réessaie.");
         expect(logged).toHaveBeenCalledTimes(2);
     });
 

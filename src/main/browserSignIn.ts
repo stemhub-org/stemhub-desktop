@@ -30,7 +30,7 @@ interface Options {
 /** What a link did. A problem is for the user, wherever they are: the page that asked may be gone. */
 export type LinkResult = { isSignedIn: boolean; problem: string | null };
 const failed = (problem: string): LinkResult => ({ isSignedIn: false, problem });
-const START_AGAIN = "Click \"Sign in with your browser\" in the app again.";
+const START_AGAIN = "Clique à nouveau sur « Se connecter via le navigateur » dans l’app.";
 
 export class BrowserSignIn {
     private waiting: Waiting | null = null;
@@ -51,7 +51,7 @@ export class BrowserSignIn {
             this.waiting = { verifier, until: Date.now() + LIFETIME_MS, answer };
             this.options.open(url.toString()).catch((error: unknown) => {
                 console.error("Couldn't open the browser:", error);
-                answer("Your browser couldn't be opened. Sign in with your email instead.");
+                answer("Ton navigateur n’a pas pu s’ouvrir. Connecte-toi avec ton email.");
             });
         });
     }
@@ -62,7 +62,7 @@ export class BrowserSignIn {
         if (!waiting) {
             this.end();
             // The link was opened twice, or the app was closed meanwhile and forgot its secret.
-            return this.isSignedIn() ? { isSignedIn: true, problem: null } : failed(`This sign-in has ended. ${START_AGAIN}`);
+            return this.isSignedIn() ? { isSignedIn: true, problem: null } : failed(`Cette connexion a expiré. ${START_AGAIN}`);
         }
         try {
             const token = await this.options.exchange(code, waiting.verifier);
@@ -75,7 +75,7 @@ export class BrowserSignIn {
             if (this.isSignedIn()) return { isSignedIn: true, problem: null };
             if (error instanceof ApiError) return failed(error.message);
             console.error("Couldn't sign in with the browser:", error);
-            return failed("Something went wrong. Try again.");
+            return failed("Un problème est survenu. Réessaie.");
         }
     }
 

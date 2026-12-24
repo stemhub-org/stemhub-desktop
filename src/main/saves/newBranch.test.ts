@@ -11,6 +11,8 @@ describe("newBranchName", () => {
         expect(newBranchName(save, [branch("b", "drums")], [])).toBe("drums 2026-12-02 09.05");
         expect(newBranchName(save, [branch("b", "drums"), branch("c", "drums 2026-12-02 09.05")], ["drums 2026-12-02 09.05 (2)"])).toBe("drums 2026-12-02 09.05 (3)");
         expect(newBranchName(save, [branch("b", "drums 2026-11-30 10.00 (2)")], [])).toBe("drums 2026-12-02 09.05");
+        expect(newBranchName(save, [branch("b", "main")], [])).toBe("variante 2026-12-02 09.05");
+        expect(newBranchName(save, [], [])).toBe("Sauvegarde 2026-12-02 09.05");
         expect(newBranchName(save, [branch("b", "x".repeat(255))], []).length).toBeLessThan(255);
     });
 });

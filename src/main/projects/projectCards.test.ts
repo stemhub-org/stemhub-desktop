@@ -94,7 +94,7 @@ describe("a project's state", () => {
     });
 
     it("says that its saves went on a branch of their own, until the user has seen it", () => {
-        const split_from = { branch_id: "old", branch_name: "main", name: "main 2026-12-22 14.05" };
+        const split_from = { branch_id: "old", branch_name: "main", name: "variante 2026-12-22 14.05" };
         const own = { kind: "own_branch", name: split_from.name, from: "main", fromId: "old" };
         expect(states({ copies: [copy({ split_from })] })).toEqual([own]);
         // What needs the user more, or is going on, comes first.

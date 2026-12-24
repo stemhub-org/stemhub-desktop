@@ -183,7 +183,7 @@ export class LocalProjects {
                 return;
             }
             case "set_message":
-                if (this.isTheirs(action.versionId)) throw new Refused("This version was saved with another account.");
+                if (this.isTheirs(action.versionId)) throw new Refused("Cette version vient d’un autre compte.");
                 return this.options.setMessage(action.versionId, action.message);
             case "stop":
                 return this.follow(action.projectId, false);
@@ -203,7 +203,7 @@ export class LocalProjects {
                 return;
             case "discard":
                 if (this.isTheirs(action.versionId)) return;
-                if (!(await queue.discard(action.versionId))) throw new Refused("It's too late to discard this version: it may already be on StemHub.");
+                if (!(await queue.discard(action.versionId))) throw new Refused("Trop tard pour supprimer cette version : elle est peut-être déjà sur StemHub.");
                 // The file goes back to the version before: how that one compares may not be known.
                 void this.refresh();
                 return;
@@ -261,7 +261,7 @@ export class LocalProjects {
     private async newProject(file: string, unsent: number): Promise<void> {
         const { api } = await this.options.signedIn();
         const { project_id: goneId } = this.copyOf(file);
-        if (!(await this.isThere(file))) throw new Refused(`${basename(file)} isn't there. Find it first.`);
+        if (!(await this.isThere(file))) throw new Refused(`${basename(file)} est introuvable. Localise-le d’abord.`);
         const copy = this.copyOf(file);
         // Asked twice: it is done.
         if (copy.project_id !== goneId) return;
@@ -318,11 +318,11 @@ export class LocalProjects {
         const copy = this.copyOf(file);
         const daw = dawFor(copy.file);
         const extension = extname(copy.file).toLowerCase();
-        const chosen = await dialogs.chooseFile({ extensions: [extension.slice(1)], dawName: daw?.name ?? "Projects" });
+        const chosen = await dialogs.chooseFile({ extensions: [extension.slice(1)], dawName: daw?.name ?? "Projets" });
         if (chosen === null) return;
-        if (extname(chosen).toLowerCase() !== extension || dawFor(chosen) !== daw) throw new Refused(`Choose a ${extension} file.`);
+        if (extname(chosen).toLowerCase() !== extension || dawFor(chosen) !== daw) throw new Refused(`Choisis un fichier ${extension}.`);
         const other = workingCopies.find(chosen);
-        if (other && (other.project_id !== copy.project_id || other.account !== copy.account)) throw new Refused(`${basename(chosen)} already belongs to another project.`);
+        if (other && (other.project_id !== copy.project_id || other.account !== copy.account)) throw new Refused(`${basename(chosen)} appartient déjà à un autre projet.`);
         await workingCopies.move(copy.file, chosen);
         watch();
         // It may have changed since it was moved.
@@ -385,7 +385,7 @@ export class LocalProjects {
 
     private account(): string {
         const account = this.options.knownAccount();
-        if (account === null) throw new Refused("You are signed out. Log in again.");
+        if (account === null) throw new Refused("Ta session est terminée. Reconnecte-toi.");
         return account;
     }
 
@@ -402,7 +402,7 @@ export class LocalProjects {
     /** Only a project of the user signed in: the page can't name any other file. */
     private copyOf(file: string): WorkingCopy {
         const copy = this.options.workingCopies.find(file);
-        if (copy?.account !== this.account()) throw new Refused("StemHub doesn't know this project any more.");
+        if (copy?.account !== this.account()) throw new Refused("StemHub ne connaît plus ce projet.");
         return copy;
     }
 

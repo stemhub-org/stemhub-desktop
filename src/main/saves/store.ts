@@ -66,7 +66,7 @@ const MAX_COPY_TRIES = 3;
 
 const diskFullOr = (error: unknown): unknown =>
     isDiskFull(error)
-        ? new SaveError("disk_full", "This computer's disk is full. Free some space to save.", { cause: error })
+        ? new SaveError("disk_full", "Le disque de cet ordinateur est plein. Libère de la place pour enregistrer.", { cause: error })
         : error;
 
 export class SaveStore {

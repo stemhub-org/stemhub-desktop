@@ -84,7 +84,7 @@ export class ServerView {
                 if (wasAway) this.options.onBack();
             } catch (error) {
                 if (!(error instanceof ApiError)) console.error("Couldn't look at the projects on StemHub:", error);
-                this.problem = error instanceof ApiError ? error.message : "Something went wrong while looking at your projects on StemHub.";
+                this.problem = error instanceof ApiError ? error.message : "Un problème est survenu en cherchant tes projets sur StemHub.";
             }
             this.options.onChange();
         }

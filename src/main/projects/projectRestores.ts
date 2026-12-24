@@ -74,7 +74,7 @@ export class ProjectRestores {
 
     /** Brings back the version the user chose, for what they mean to do with it. null: cancelled. */
     async restore({ projectId, versionId, number }: RestoreRequested, then: RestoreThen): Promise<Restored | null> {
-        if (this.going.has(projectId)) throw new Refused("This project is being restored already. Wait for it to end, or cancel it.");
+        if (this.going.has(projectId)) throw new Refused("Ce projet est déjà en cours de restauration. Attends la fin, ou annule-la.");
         return this.bring(projectId, async ({ account, copies }) => ({ versionId, label: labelOf(number), then, parentFolder: this.chosenFolder(account, projectId) ?? this.usualFolder(copies) }));
     }
 
@@ -87,8 +87,8 @@ export class ProjectRestores {
     /** What the user has to know of a project they didn't see the plan of. Its card tells of the missing samples. */
     async warningOf({ projectFile, daw, unread }: Restored): Promise<string | null> {
         const newer = await this.newerRelease(dawFor(projectFile), daw.version);
-        const problems = [newer && `It was saved with ${newer.saved}: ${newer.here}, on this computer, may not open it.`, uncheckedIn(unread)].filter(Boolean);
-        return problems.length > 0 ? ["The project is restored.", ...problems].join(" ") : null;
+        const problems = [newer && `Il a été enregistré avec ${newer.saved} : ${newer.here}, sur cet ordinateur, risque de ne pas l’ouvrir.`, uncheckedIn(unread)].filter(Boolean);
+        return problems.length > 0 ? ["Le projet est restauré.", ...problems].join(" ") : null;
     }
 
     private async bring(projectId: string, choose: (known: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions">; copies: readonly WorkingCopy[] }) => Promise<Omit<RestoreRequest, "projectId" | "reuseFrom"> & { then?: RestoreThen; branchId?: string }>): Promise<Restored | null> {
@@ -123,7 +123,7 @@ export class ProjectRestores {
     private usualFolder(copies: readonly WorkingCopy[]): string {
         const folders = this.options.folders.paths();
         const folder = folders.find((path) => copies.some(({ file }) => isInside(file, path))) ?? folders[0];
-        if (folder === undefined) throw new Refused("Add a folder first: the project will go there.");
+        if (folder === undefined) throw new Refused("Ajoute d’abord un dossier : le projet ira dedans.");
         return folder;
     }
 
@@ -138,17 +138,17 @@ export class ProjectRestores {
 
 const labelOf = (number: number | null) => (number === null ? null : `V${number}`);
 
-const uncheckedIn = (unread: string | null): string | null => (unread === null ? null : `Its samples couldn't be checked: ${unread}`);
+const uncheckedIn = (unread: string | null): string | null => (unread === null ? null : `Ses samples n’ont pas pu être vérifiés : ${unread}`);
 
 /** Saved without its samples, the project could lose where they are: the user is told before it is opened. null when they are all there. */
 export function samplesWarning({ projectFile, missing, uncorrected, unread }: Restored, isOpened: boolean): string | null {
     const names = [...missing, ...uncorrected];
     if (names.length === 0 && unread === null) return null;
-    const shown = names.slice(0, NAMES_SHOWN).join(", ") + (names.length > NAMES_SHOWN ? ` and ${names.length - NAMES_SHOWN} more` : "");
-    const where = `The version is in the folder ${basename(dirname(projectFile))}`;
+    const shown = names.slice(0, NAMES_SHOWN).join(", ") + (names.length > NAMES_SHOWN ? ` et ${names.length - NAMES_SHOWN} de plus` : "");
+    const where = `La version est dans le dossier ${basename(dirname(projectFile))}`;
     return [
-        isOpened ? `${where}, but wasn't opened: you can do it from the project's files.` : `${where}.`,
-        names.length > 0 && `Samples may be missing: ${shown}.`,
+        isOpened ? `${where}, mais n’a pas été ouverte : tu peux le faire depuis les fichiers du projet.` : `${where}.`,
+        names.length > 0 && `Il manque peut-être des samples : ${shown}.`,
         uncheckedIn(unread),
     ]
         .filter(Boolean)
@@ -161,7 +161,7 @@ async function lastVersion(projectId: string, branchId: string | undefined, api:
     const branch = branches.find(({ id }) => id === branchId) ?? mainOf(branches);
     const [latest] = branch ? await api.listVersions(branch.id, { limit: 1 }) : [];
     const versionId = latest?.id ?? branch?.start_version_id;
-    if (!branch || !versionId) throw new Refused("This project has no version yet.");
+    if (!branch || !versionId) throw new Refused("Ce projet n’a pas encore de version.");
     // Its saves go on this branch, even when it only has the version it starts from: that one is on another.
     return { versionId, branchId: branch.id };
 }

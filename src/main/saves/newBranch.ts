@@ -1,5 +1,6 @@
 // The branch made for a save that can't go on the one it was meant for:
 // someone saved there since, or it is gone. The save is never lost nor blocked.
+import { MAIN_BRANCH } from "@/lib/branchName";
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { Branch } from "../api/schemas";
@@ -7,14 +8,18 @@ import type { Save } from "./store";
 
 const MAX_BASE_LENGTH = 200;
 
+/** On screen main is "Mix original": a branch made from it can't be called "main …". */
+const FROM_MAIN = "variante";
+
 /** What a name given here ends with. */
 const DATE = / \d{4}-\d\d-\d\d \d\d\.\d\d( \(\d+\))?$/;
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** "main 2026-12-22 14.05": where it comes from, and when it was saved. */
+/** "drums 2026-12-22 14.05": where it comes from, and when it was saved. */
 export function newBranchName(save: Save, branches: readonly Branch[], alsoTaken: readonly string[]): string {
-    const base = branches.find(({ id }) => id === save.branch_id)?.name.replace(DATE, "").slice(0, MAX_BASE_LENGTH) ?? "Save";
+    const from = branches.find(({ id }) => id === save.branch_id)?.name.replace(DATE, "").slice(0, MAX_BASE_LENGTH);
+    const base = from === undefined ? "Sauvegarde" : from === MAIN_BRANCH ? FROM_MAIN : from;
     const time = new Date(save.created_at);
     const date = `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())} ${two(time.getHours())}.${two(time.getMinutes())}`;
     const taken = new Set([...branches.map(({ name }) => name), ...alsoTaken]);

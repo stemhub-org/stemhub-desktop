@@ -90,7 +90,7 @@ afterEach(async () => {
 describe("the app core", () => {
     it("restores a version only into its own project", async () => {
         session.save("good", { remember: false });
-        await expect(core.restore({ projectId: OTHER, versionId: ids.version, parentFolder: join(root, "Restored") })).rejects.toThrow("This version isn't in this project.");
+        await expect(core.restore({ projectId: OTHER, versionId: ids.version, parentFolder: join(root, "Restored") })).rejects.toThrow("Cette version n’est pas dans ce projet.");
         expect(core.workingCopies.list()).toEqual([]);
     });
 
@@ -138,9 +138,9 @@ describe("the app core", () => {
         expect(await restore({ kind: "continue", branchId: ids.started })).toMatchObject({ branch_id: ids.started, version_id: ids.version });
         expect(core.workingCopies.find((await core.restore({ projectId: ids.project, versionId: ids.version, branchId: ids.started, parentFolder: join(root, "Restored") })).projectFile)).toMatchObject({ branch_id: ids.started, version_id: ids.version });
         onStarted.mockReturnValueOnce([{ ...version, id: randomUUID(), branch_id: ids.started }]);
-        await expect(restore({ kind: "continue", branchId: ids.started })).rejects.toThrow("Someone saved on this branch meanwhile");
-        await expect(restore({ kind: "continue", branchId: ids.newBranch })).rejects.toThrow("isn't on this branch");
-        await expect(restore({ kind: "new_branch", name: "MAIN" })).rejects.toThrow("This project already has a branch called MAIN.");
+        await expect(restore({ kind: "continue", branchId: ids.started })).rejects.toThrow("enregistrée sur cette variante entre-temps");
+        await expect(restore({ kind: "continue", branchId: ids.newBranch })).rejects.toThrow("pas sur cette variante");
+        await expect(restore({ kind: "new_branch", name: "MAIN" })).rejects.toThrow("Ce projet a déjà une variante qui s’appelle MAIN.");
         expect(readdirSync(join(root, "Restored")).toSorted()).toEqual(["Song", "Song (2)", "Song (3)", "Song (4)", "Song (5)"]);
     });
 
@@ -150,13 +150,13 @@ describe("the app core", () => {
         writeFileSync(file, "project");
         await core.workingCopies.set({ file, account: ids.user, project_id: ids.project, branch_id: ids.branch, version_id: null, sha256: null, approved_outside: [] });
         await core.queue.save({ projectFile: file, message: null });
-        await vi.waitFor(() => expect(core.queue.list()[0]?.problem).toMatch(/signed out/));
+        await vi.waitFor(() => expect(core.queue.list()[0]?.problem).toMatch(/session est terminée/));
         expect(requests).not.toHaveBeenCalled();
         session.save("old", { remember: false });
         await vi.waitFor(() => expect(requests).toHaveBeenCalledOnce());
         await vi.waitFor(() => expect(session.token).toBeNull());
         session.save("good", { remember: false });
-        await vi.waitFor(() => expect(core.queue.list()[0]?.problem).toBe("Not found"));
+        await vi.waitFor(() => expect(core.queue.list()[0]?.problem).toBe("Introuvable."));
         expect(requests).toHaveBeenLastCalledWith(`/projects/${ids.project}/blobs/check-missing`);
     });
 
@@ -250,11 +250,11 @@ describe("the app core", () => {
         onProjects.mockResolvedValue(Response.json([]));
         session.save("good", { remember: false });
         writeFileSync(join(usual, "New.flp"), "new");
-        await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ problem: expect.stringContaining("getting ready") }]), 15_000);
+        await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ problem: expect.stringContaining("se prépare encore") }]), 15_000);
         expect(core.queue.list()).toEqual([]);
         isSetUp = true;
         core.wake();
         // This server doesn't make projects: it was asked to.
-        await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ problem: expect.not.stringContaining("getting ready") }]), 15_000);
+        await vi.waitFor(() => expect(core.autoSave.list()).toMatchObject([{ problem: expect.not.stringContaining("se prépare encore") }]), 15_000);
     }, 40_000);
 });

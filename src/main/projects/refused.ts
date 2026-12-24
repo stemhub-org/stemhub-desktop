@@ -12,5 +12,5 @@ const EXPECTED = [ApiError, SaveError, RestoreError, FolderRefused, Refused];
 export function problemOf(error: unknown, what: string): string {
     if (EXPECTED.some((kind) => error instanceof kind)) return (error as Error).message;
     console.error(`Couldn't ${what}:`, error);
-    return "Something went wrong. Try again.";
+    return "Un problème est survenu. Réessaie.";
 }

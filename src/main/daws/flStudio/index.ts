@@ -23,7 +23,7 @@ export const FL_STUDIO: DawModule = {
         const [, base, number] = /^(.+)_([1-9]\d?)$/.exec(name) ?? [];
         return base && number ? { base, number: Number(number) } : null;
     },
-    openingHint: "If FL Studio shows its welcome window, close it: the project opens after that.",
+    openingHint: "Si FL Studio affiche sa fenêtre d’accueil, ferme-la : le projet s’ouvre ensuite.",
     newerRelease,
     samples: { readProject, correctPaths },
 };

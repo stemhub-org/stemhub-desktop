@@ -188,7 +188,7 @@ describe("collect", () => {
         expect(collected).toMatchObject({ dawVersion: null, unread: "Too recent.", references: [] });
         expect(paths(collected)).toEqual(["kick.wav"]);
         const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        expect(await run(new TypeError("a bug"))).toMatchObject({ unread: expect.stringContaining("couldn't read"), files: [{ path: "kick.wav" }] });
+        expect(await run(new TypeError("a bug"))).toMatchObject({ unread: expect.stringContaining("pas pu lire"), files: [{ path: "kick.wav" }] });
         expect(logged).toHaveBeenCalledOnce();
         logged.mockRestore();
     });
