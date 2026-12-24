@@ -6,13 +6,12 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { plural } from "@/lib/format";
-import { projectRole } from "@/lib/pullRequestPermissions";
-import { useCollaborators, useCurrentUser, useProjectSummary } from "@/lib/queries";
 import type { Branch } from "@/types/project";
 import type { ProjectFile } from "../../../shared/projects";
 import { filesAt, filesOn } from "./files";
 import { inText } from "../../../shared/branches";
 import { mainLaneOf, savedSince, startOf, type MainVersion } from "./lanes";
+import { useProjectRole } from "./useProjectRole";
 import { useToldAct } from "./useToldAct";
 
 interface Props {
@@ -30,10 +29,7 @@ interface Props {
 export function ReplaceMain({ projectId, lanes, lane, files, onRefresh, onDone }: Props) {
     /** The page may show another branch meanwhile: the dialog stays with the one it was opened for. */
     const [asked, setAsked] = useState<Branch | null>(null);
-    const { data: me } = useCurrentUser();
-    const { data: collaborators } = useCollaborators(projectId);
-    const owner = useProjectSummary(projectId, null).data?.summary.project.owner.id;
-    const role = owner ? projectRole(owner, me?.id, collaborators) : null;
+    const role = useProjectRole(projectId);
     const main = mainLaneOf(lanes);
     if (!main) return null;
     const isOffered = main !== lane && lane.versions?.[0] !== undefined && (role === "owner" || role === "Admin");

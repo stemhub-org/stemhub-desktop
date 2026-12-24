@@ -564,6 +564,34 @@ describe("a project the user stopped", () => {
     });
 });
 
+describe("a project the user took off the list", () => {
+    it("doesn't come back with a save that waited for the end of a pause", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        auto.pause(Date.now() + 60_000);
+        save("Projects/Night Drive.flp", "second");
+        await copies.remove(() => true);
+        auto.drop([file]);
+        auto.pause(null);
+        await settled();
+        expect(copies.list()).toEqual([]);
+        expect(server.createProject).not.toHaveBeenCalled();
+        expect(history()).toEqual([["Night Drive", "main: 1"]]);
+    });
+
+    it("doesn't come back when it is taken off while a save of it is being made", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        const saving = vi.spyOn(queue, "save").mockImplementationOnce(async (asked) => {
+            await copies.remove(() => true);
+            return queue.save(asked);
+        });
+        save("Projects/Night Drive.flp", "second");
+        await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(2));
+        await settled();
+        expect(auto.list()).toEqual([]);
+        expect(copies.find(file)).toBeNull();
+    });
+});
+
 describe("a copy to listen to", () => {
     const listened = async () => {
         const file = await known("Projects/Night Drive (V1)/Night Drive.flp");

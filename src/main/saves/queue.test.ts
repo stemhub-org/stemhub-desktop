@@ -433,6 +433,31 @@ describe("a project that is gone", () => {
     });
 });
 
+describe("a project taken off the list", () => {
+    const remove = (unsent: number) => queue.removeProject({ account: ME, projectId: PROJECT, unsent });
+
+    it("goes with the versions it couldn't send, if the user knows of them all", async () => {
+        const theirs = add("Theirs.flp", "theirs");
+        await copies.set({ ...copies.find(file)!, file: theirs, account: randomUUID() });
+        server.checkMissing.mockRejectedValue(new ApiError("refused", "Project not found", { status: 404 }));
+        await save("one");
+        await vi.waitFor(() => expect(states()).toEqual([["one", "failed"]]));
+        expect(await remove(0)).toBe(false);
+        expect(copies.find(file)).not.toBeNull();
+        expect(await remove(1)).toBe(true);
+        expect(states()).toEqual([]);
+        expect(copies.list().map((copy) => copy.file)).toEqual([theirs]);
+    });
+
+    it("isn't brought back by a save being copied", async () => {
+        const saving = save("one");
+        const removing = remove(1);
+        await saving;
+        expect(await removing).toBe(true);
+        expect(copies.find(file)).toBeNull();
+    });
+});
+
 describe("a save on an outdated version", () => {
     const NAME = /^variante \d{4}-\d\d-\d\d \d\d\.\d\d$/;
     const ownBranch = () => [...server.branches.entries()].find(([id]) => id !== MAIN)!;

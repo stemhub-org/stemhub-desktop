@@ -139,7 +139,7 @@ describe("a project's card", () => {
     const FL = "Ouvrir dans FL Studio";
     it.each<[string, ProjectState, string[]]>([
         ["Restauration : 1 sur 4", { kind: "restoring", done: 1, total: 4 }, ["Annuler"]],
-        ["Fichier projet introuvable", { kind: "missing", drive: "SSD Music", folder: "/x" }, ["Localiser", "Restaurer la dernière"]],
+        ["Fichier projet introuvable", { kind: "missing", drive: "SSD Music", folder: "/x" }, ["Localiser", "Restaurer la dernière", "Retirer de la liste"]],
         ["C’est quel projet ?", { kind: "unsure", candidates }, ["Ajouter à Late Night", "Ajouter à Late Night (partagé avec toi)", "Un nouveau projet", "Pas maintenant"]],
         ["Version non envoyée", { kind: "refused", versionId: "v", problem: "Too big." }, ["Réessayer", "La supprimer"]],
         ["Envoyer aussi ces samples ?", { kind: "needs_approval", versionId: "v", samples: [] }, ["Les envoyer", "Supprimer cette version"]],
@@ -149,7 +149,8 @@ describe("a project's card", () => {
         ["Suivi arrêté", { kind: "stopped" }, ["Reprendre le suivi"]],
         ["Copie restaurée", { kind: "restored_copy" }, [FL]],
         ["Copie à écouter", { kind: "listen_only" }, ["Restaurer ici", FL]],
-        ["N’est plus sur StemHub", { kind: "gone", unsent: 0 }, ["En faire un nouveau projet", FL]],
+        ["N’est plus sur StemHub", { kind: "gone", unsent: 0, isFollowed: true }, ["En faire un nouveau projet", "Retirer de la liste", FL]],
+        ["N’est plus sur StemHub", { kind: "gone", unsent: 0, isFollowed: false }, ["Retirer de la liste", FL]],
         ["Sur sa propre variante", { kind: "own_branch", name: "main 2", from: "main", fromId: "m" }, ["Compris", FL]],
         ["Variante supprimée", { kind: "branch_gone" }, [FL]],
         ["Pas encore de version", { kind: "empty" }, [FL]],
@@ -206,13 +207,36 @@ describe("a project's card", () => {
         expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "discard", versionId: "v3" });
     });
 
+    it("takes a project off the list, at once when only its file is gone", async () => {
+        const view = await open({ cards: [card({ kind: "missing", drive: null, folder: "~/Music" })] });
+        await click("Retirer de la liste");
+        expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "remove_project", projectId: "p1", unsent: 0 });
+        view.unmount();
+        doIt.mockClear();
+        await open({ cards: [card({ kind: "gone", unsent: 1, isFollowed: true })] });
+        await click("Retirer de la liste");
+        expect(within(screen.getByRole("dialog")).getByText(/Tes fichiers restent sur cet ordinateur.*elle sera supprimée/)).toBeTruthy();
+        expect(doIt).not.toHaveBeenCalled();
+        await click("Retirer");
+        expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "remove_project", projectId: "p1", unsent: 1 });
+    });
+
+    it("asks before taking off the list a project whose drive isn't plugged in", async () => {
+        await open({ cards: [card({ kind: "missing", drive: "SSD Music", folder: "/x" })] });
+        await click("Retirer de la liste");
+        expect(within(screen.getByRole("dialog")).getByText(/encore sur le disque « SSD Music »/)).toBeTruthy();
+        expect(doIt).not.toHaveBeenCalled();
+        await click("Retirer");
+        expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "remove_project", projectId: "p1", unsent: 0 });
+    });
+
     it("makes a new project from one that is gone, telling first what is lost", async () => {
-        const view = await open({ cards: [card({ kind: "gone", unsent: 0 })] });
+        const view = await open({ cards: [card({ kind: "gone", unsent: 0, isFollowed: true })] });
         await click("En faire un nouveau projet");
         expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "new_project", file: "/Music/Song.flp", unsent: 0 });
         view.unmount();
         doIt.mockClear();
-        await open({ cards: [card({ kind: "gone", unsent: 2 })] });
+        await open({ cards: [card({ kind: "gone", unsent: 2, isFollowed: true })] });
         expect(screen.getByText(/Tes 2 dernières versions n’ont pas pu être envoyées/)).toBeTruthy();
         await click("En faire un nouveau projet");
         expect(within(screen.getByRole("dialog")).getByText(/Les 2 versions qui n’ont pas pu être envoyées.* supprimées/)).toBeTruthy();

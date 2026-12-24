@@ -85,6 +85,8 @@ async function open(path = "/local/projects/p1") {
 const click = (name: string | RegExp) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 const button = (name: string | RegExp) => screen.queryByRole("button", { name });
 const detail = () => screen.getByRole("region", { name: screen.getAllByRole("heading", { level: 2 }).find(({ id }) => id === "version-detail")!.textContent! });
+/** The version picked, in the list. */
+const row = () => screen.getAllByRole("listitem").find((item) => item.hasAttribute("data-shown"))!;
 const picked = () => within(screen.getByRole("group", { name: "Arrangement" })).getAllByRole("button", { pressed: true }).map((clip) => clip.getAttribute("aria-label")!.split(",")[0]);
 
 describe("a project's page", () => {
@@ -97,6 +99,10 @@ describe("a project's page", () => {
         expect(within(detail()).getByText("Mixeur · 2 changements depuis V1")).toBeTruthy();
         expect(within(detail()).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["MasterVolume50\u00a0%60\u00a0%", "VoxVolume50\u00a0%60\u00a0%"]);
         expect(button("Ouvrir dans FL Studio")).toBeTruthy();
+        // Opening it is enough, and its message is in the list.
+        expect(button("Restaurer cette version")).toBeNull();
+        expect(within(row()).getByText("Bass rewrite")).toBeTruthy();
+        expect(within(detail()).queryByText("Bass rewrite")).toBeNull();
         // Quiet: nothing to do about it.
         expect(screen.queryByRole("region", { name: "État" })).toBeNull();
     });
@@ -147,6 +153,22 @@ describe("a project's page", () => {
         expect(doIt).toHaveBeenLastCalledWith({ type: "locate", file: "/Music/Old/Song.flp" });
         await click("Arrêter le suivi");
         expect(doIt).toHaveBeenLastCalledWith({ type: "stop", projectId: "p1" });
+    });
+
+    it("takes a file that isn't there off the list", async () => {
+        shown = { ...shown, files: [file(), file({ file: "/Music/Old/Old.flp", name: "Old.flp", isThere: false })] };
+        await open();
+        expect(button("Retirer Song.flp de la liste")).toBeNull();
+        await click("Retirer Old.flp de la liste");
+        expect(doIt).toHaveBeenLastCalledWith({ type: "remove_file", file: "/Music/Old/Old.flp" });
+    });
+
+    it.each([[true, "/local/projects/p1"], [false, "/local"]])("once off the list, stays only if StemHub has it: %s", async (isOnStemHub, expected) => {
+        const { where } = await open();
+        shown = { ...shown, cards: [], files: [], elsewhere: isOnStemHub ? [{ projectId: "p1", name: "Night Drive", restoring: null }] : [] };
+        await act(async () => change());
+        await settle();
+        expect(where()).toBe(expected);
     });
 
     it("says what is going on, without what the page offers elsewhere", async () => {
@@ -584,6 +606,44 @@ describe("replacing main", () => {
     });
 });
 
+describe("deleting a branch", () => {
+    const dialog = () => screen.getByRole("dialog");
+
+    it("is for one main was replaced with too, and goes back to main", async () => {
+        merged = { v2: "i1" };
+        shown = { ...shown, files: [file(), file({ file: "/Music/Ideas.flp", name: "Ideas.flp", branchId: "ideas", versionId: "i1" })] };
+        const { where } = await open("/local/projects/p1?branch=ideas");
+        await click("Variante : ideas");
+        expect(button("Supprimer la variante main")).toBeNull();
+        await click("Supprimer la variante ideas");
+        expect(within(dialog()).getByText(/^ideas et sa version disparaissent de StemHub, pour tes collaborateurs aussi/)).toBeTruthy();
+        expect(within(dialog()).getByText("Ideas.flp reste où il est, dans Music. Sa prochaine sauvegarde commencera une nouvelle variante.")).toBeTruthy();
+        expect(document.activeElement).toBe(button("Annuler"));
+        doIt.mockResolvedValueOnce("Not now.");
+        await click("Supprimer");
+        expect(within(dialog()).getByRole("alert").textContent).toBe("Not now.");
+        doIt.mockImplementationOnce(async () => {
+            delete server.branches.ideas;
+            return null;
+        });
+        await click("Supprimer");
+        await settle();
+        expect(doIt).toHaveBeenLastCalledWith({ type: "delete_branch", projectId: "p1", branchId: "ideas" });
+        expect(where()).toBe("/local/projects/p1?branch=main");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await click("Variante : Mix original");
+        expect(button(/^ideas/)).toBeNull();
+    });
+
+    it("is for the owner only, as on StemHub", async () => {
+        role = "Admin";
+        await open();
+        await click("Variante : Mix original");
+        expect(button(/^ideas/)).toBeTruthy();
+        expect(button("Supprimer la variante ideas")).toBeNull();
+    });
+});
+
 describe("a version's message", () => {
     // As the app core does.
     beforeEach(() => {
@@ -598,7 +658,7 @@ describe("a version's message", () => {
         await open();
         shown = { ...shown, messages: { v2: "From the corner box" } };
         await act(async () => change());
-        expect(within(detail()).getByRole("heading", { level: 2 }).textContent).toBe("From the corner box");
+        expect(within(row()).getByText("From the corner box")).toBeTruthy();
     });
 
     const type = (value: string) => act(async () => void fireEvent.change(screen.getByRole("textbox"), { target: { value } }));
@@ -609,7 +669,7 @@ describe("a version's message", () => {
         await type("  808 slide ");
         await click("Ajouter");
         expect(doIt).toHaveBeenLastCalledWith({ type: "set_message", versionId: "v1", message: "808 slide" });
-        expect(within(detail()).getByRole("heading", { level: 2 }).textContent).toBe("808 slide");
+        expect(within(detail()).queryByText("808 slide")).toBeNull();
         expect(screen.queryByRole("textbox")).toBeNull();
         expect(button(/V1.*808 slide/)).toBeTruthy();
     });
@@ -630,7 +690,7 @@ describe("a version's message", () => {
         await type("");
         await click("Enregistrer");
         expect(doIt).toHaveBeenLastCalledWith({ type: "set_message", versionId: "v2", message: null });
-        expect(within(detail()).getByRole("heading", { level: 2 }).textContent).toBe("Sans message");
+        expect(within(row()).getByRole("textbox", { name: "Message de V2" })).toBeTruthy();
     });
 
     it("isn't lost while it is typed, when its version is sent or another one is saved", async () => {
@@ -660,6 +720,22 @@ describe("a version's message", () => {
         await click("Ajouter");
         await settle();
         expect(document.activeElement).toBe(button("Modifier le message"));
+    });
+
+    it("keeps the keyboard in the list when a version is picked there", async () => {
+        await open();
+        const pick = async (name: RegExp) => {
+            act(() => button(name)!.focus());
+            await click(name);
+            await settle();
+        };
+        await pick(/^V1 · /);
+        expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message de V1" }));
+        await pick(/^V2 · /);
+        expect(document.activeElement).toBe(button(/^V2 · /));
+        await click(/^V1 de Mix original/);
+        await settle();
+        expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Message de V1" }));
     });
 
     it("isn't changed for someone else", async () => {
@@ -726,7 +802,7 @@ describe("the history", () => {
         server.historyProblem = null;
         await act(async () => void fireEvent.focus(window));
         await settle();
-        expect(within(detail()).getByRole("heading", { level: 2 }).textContent).toBe("sent");
+        expect(within(row()).getByText("sent")).toBeTruthy();
         expect(screen.queryByText(/^Not now\./)).toBeNull();
     });
 

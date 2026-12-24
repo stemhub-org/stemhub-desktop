@@ -105,11 +105,13 @@ describe("a project's state", () => {
     it("says that it is gone rather than that its versions are refused", () => {
         const away = { ...server({}), projects: [] };
         const left = [queued({ state: "failed", problem: "Not found" }), queued({})];
-        expect(states({ queued: left, server: away })).toEqual([{ kind: "gone", unsent: 2 }]);
+        expect(states({ queued: left, server: away })).toEqual([{ kind: "gone", unsent: 2, isFollowed: true }]);
         expect(states({ queued: left, server: away }, { "/Music/Song.flp": gone })[0]!.kind).toBe("refused");
         expect(states({ queued: left })[0]!.kind).toBe("refused");
-        expect(states({ queued: left, server: away, copies: [copy({ stopped: true })] })[0]!.kind).toBe("refused");
-        expect(states({ server: away })).toEqual([{ kind: "gone", unsent: 0 }]);
+        expect(states({ queued: left, server: away, copies: [copy({ stopped: true })] })).toEqual([{ kind: "gone", unsent: 2, isFollowed: false }]);
+        expect(states({ server: away })).toEqual([{ kind: "gone", unsent: 0, isFollowed: true }]);
+        // Or it could never be taken off the list.
+        for (const more of [{ stopped: true }, { listen_only: true }]) expect(states({ server: away, copies: [copy(more)] })).toEqual([{ kind: "gone", unsent: 0, isFollowed: false }]);
     });
 
     it("says when the user stopped it", () => expect(states({ copies: [copy({ stopped: true })] })).toEqual([{ kind: "stopped" }]));

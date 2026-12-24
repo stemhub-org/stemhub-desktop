@@ -1,3 +1,5 @@
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import { StatusLed } from "@/components/ui/StatusLed";
 import type { ProjectFile } from "../../../shared/projects";
 import { ActionButton } from "../StateBody";
@@ -52,7 +54,12 @@ function FileLine({ file: one, version, next, act }: { file: ProjectFile; versio
             </div>
             {isThere
                 ? dawName !== null && <ActionButton key="open" button={{ label: "Ouvrir", action: { type: "open", file }, variant: "ghost" }} act={act} />
-                : <ActionButton key="locate" button={{ label: "Localiser", action: { type: "locate", file }, variant: "ghost" }} act={act} />}
+                : (
+                    <div className="flex shrink-0 items-center">
+                        <ActionButton key="locate" button={{ label: "Localiser", action: { type: "locate", file }, variant: "ghost" }} act={act} />
+                        <Button variant="icon" size="sm" aria-label={`Retirer ${name} de la liste`} title="Retirer de la liste" icon={<X size={14} aria-hidden="true" />} onClick={() => void act({ type: "remove_file", file })} />
+                    </div>
+                )}
         </li>
     );
 }

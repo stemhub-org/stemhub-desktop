@@ -117,11 +117,12 @@ function stateOf(main: WorkingCopy, copies: readonly WorkingCopy[], known: Known
     const queued = known.queued.filter(({ save }) => save.project_id === projectId);
     const refused = refusedIn(queued);
     // Sending it again wouldn't help.
-    if (refused?.kind === "refused" && isFollowed(main) && isThere(known)(main) && known.server?.projects.every(({ id }) => id !== projectId)) return { kind: "gone", unsent: queued.length };
+    if (refused?.kind === "refused" && isThere(known)(main) && known.server?.projects.every(({ id }) => id !== projectId)) return { kind: "gone", unsent: queued.length, isFollowed: isFollowed(main) };
     if (refused) return refused;
     if (!isThere(known)(main)) return { kind: "missing", drive: known.presence.get(main.file)?.drive ?? null, folder: known.labelOf(dirname(main.file)) };
     const unsent = unsentOf(copies, known);
     if (unsent) return unsent;
+    if (isGone(main, known)) return { kind: "gone", unsent: 0, isFollowed: isFollowed(main) };
     if (main.listen_only) return { kind: "listen_only" };
     return main.stopped ? { kind: "stopped" } : comparedOf(main, known);
 }
@@ -148,13 +149,16 @@ function unsentOf(copies: readonly WorkingCopy[], known: Known): ProjectState | 
     return { kind: "waiting", problem: queued.find((one) => one.problem !== null)?.problem ?? null };
 }
 
+/** One made since StemHub was asked is only known by its version, or not yet. */
+const isGone = ({ project_id, branch_id, version_id }: WorkingCopy, { server }: Known): boolean =>
+    server !== null && version_id !== null && server.heads.get(branch_id) === undefined && server.projects.every(({ id }) => id !== project_id);
+
 function comparedOf(main: WorkingCopy, known: Known): ProjectState {
     const { server, account, now } = known;
     if (server === null) return { kind: "unchecked" };
     const project = server.projects.find(({ id }) => id === main.project_id);
     const head = server.heads.get(main.branch_id);
-    // One made since StemHub was asked is only known by its version, or not yet.
-    if (head === undefined) return project || main.version_id === null ? { kind: "unchecked" } : { kind: "gone", unsent: 0 };
+    if (head === undefined) return { kind: "unchecked" };
     if (head === "gone") return { kind: "branch_gone" };
     if (head === null) return { kind: "empty" };
     if (head.versionId !== main.version_id) return { kind: "newer", author: head.author?.name ?? null, isMine: head.author?.id === account };

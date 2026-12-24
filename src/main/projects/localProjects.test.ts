@@ -21,8 +21,8 @@ let folders: WatchedFolders;
 let projects: LocalProjects;
 let account: string | null;
 let queued: QueuedSave[];
-const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => true), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>(), moveToProject: vi.fn<SaveQueue["moveToProject"]>(), save: vi.fn<SaveQueue["save"]>() };
-const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn(), send: vi.fn(async () => undefined), dismiss: vi.fn(), isOthers: vi.fn<(file: string) => boolean>(() => false), dropGone: vi.fn(async () => undefined) };
+const queue = { list: () => queued, approve: vi.fn(async () => undefined), retry: vi.fn(async () => undefined), discard: vi.fn(async () => true), moveToBranch: vi.fn<SaveQueue["moveToBranch"]>(), moveToProject: vi.fn<SaveQueue["moveToProject"]>(), removeProject: vi.fn<SaveQueue["removeProject"]>(), save: vi.fn<SaveQueue["save"]>() };
+const autoSave = { list: vi.fn(() => []), answer: vi.fn(async () => undefined), saved: vi.fn(), send: vi.fn(async () => undefined), dismiss: vi.fn(), drop: vi.fn(), isOthers: vi.fn<(file: string) => boolean>(() => false), dropGone: vi.fn(async () => undefined) };
 const names = { knownNumber: vi.fn<(branch: string, version: string) => number | null>(), numberOf: vi.fn<() => Promise<number | null>>() };
 const restore = vi.fn<LocalProjectsOptions["restore"]>();
 const setMessage = vi.fn<LocalProjectsOptions["setMessage"]>();
@@ -281,6 +281,64 @@ describe("what the user can do", () => {
         await act({ type: "seen_own_branch", projectId: PROJECT });
         expect(copies.find(file)).not.toHaveProperty("split_from");
         expect(copies.find(theirs)?.split_from).toEqual(split_from);
+    });
+
+    describe("take off the list", () => {
+        beforeEach(() => {
+            queue.removeProject.mockImplementation(async ({ projectId }) => {
+                await copies.remove(({ project_id }) => project_id === projectId);
+                return true;
+            });
+        });
+
+        it("a project whose file is gone: it is only on StemHub then", async () => {
+            await link("Projects/Song.flp");
+            expect((await first()).state.kind).toBe("missing");
+            expect(await act({ type: "remove_project", projectId: PROJECT, unsent: 0 })).toBeNull();
+            expect(queue.removeProject).toHaveBeenCalledExactlyOnceWith({ account: ME, projectId: PROJECT, unsent: 0 });
+            expect(await read()).toMatchObject({ cards: [], files: [], elsewhere: [{ projectId: PROJECT }] });
+        });
+
+        it("a project deleted on StemHub: nothing is left of it but its file", async () => {
+            const file = write("Projects/Song.flp");
+            await link("Projects/Song.flp", { version_id: randomUUID() });
+            server.projects.delete(PROJECT);
+            expect((await first()).state).toEqual({ kind: "gone", unsent: 0, isFollowed: true });
+            expect(await act({ type: "remove_project", projectId: PROJECT, unsent: 0 })).toBeNull();
+            expect(await read()).toMatchObject({ cards: [], elsewhere: [] });
+            expect(existsSync(file)).toBe(true);
+            // A save of it that waits would bring the project back.
+            expect(autoSave.drop).toHaveBeenCalledExactlyOnceWith([file]);
+        });
+
+        it("not a project with versions the user doesn't know they lose", async () => {
+            queue.removeProject.mockResolvedValueOnce(false);
+            expect(await act({ type: "remove_project", projectId: PROJECT, unsent: 0 })).toMatch(/encore des versions à envoyer/);
+            expect(autoSave.drop).not.toHaveBeenCalled();
+        });
+
+        it("one file, only while it isn't there and has nothing to send", async () => {
+            const [here, away] = [await link("Projects/Song.flp"), await link("Projects/Old/Song.flp")];
+            write("Projects/Song.flp");
+            expect(await act({ type: "remove_file", file: here })).toMatch(/de nouveau là/);
+            queued = [{ save: { project_file: away } } as QueuedSave];
+            expect(await act({ type: "remove_file", file: away })).toMatch(/encore des versions à envoyer/);
+            queued = [];
+            expect(await act({ type: "remove_file", file: away })).toBeNull();
+            expect(copies.list().map(({ file }) => file)).toEqual([here]);
+            expect(autoSave.drop).toHaveBeenCalledExactlyOnceWith([away]);
+            const theirs = await link("Projects/Theirs.flp", { account: MAYA });
+            expect(await act({ type: "remove_file", file: theirs })).toMatch(/ne connaît plus/);
+        });
+    });
+
+    it("delete a branch: a file on it stays, and starts another at its next save", async () => {
+        const { id } = await server.createBranch(PROJECT, "ideas", server.push(MAIN));
+        write("Projects/Song.flp");
+        await link("Projects/Song.flp", { branch_id: id });
+        expect(await act({ type: "delete_branch", projectId: PROJECT, branchId: id })).toBeNull();
+        expect(server.deleteBranch).toHaveBeenCalledExactlyOnceWith(id);
+        expect(copies.list()).toHaveLength(1);
     });
 
     describe("make a new project from one that is gone", () => {

@@ -176,14 +176,10 @@ export class SaveQueue {
     /** The files of a project that is gone go on with another. Its saves not sent were for it alone: they are forgotten,
      * `unsent` at most. false: there are more by now, and nothing changed. */
     async moveToProject({ account, goneId, projectId, branchId, file, unsent }: ProjectMove): Promise<boolean> {
-        const isLeft = ({ save }: Item) => save.account === account && save.project_id === goneId;
         // Not while one is being saved: that version would bring the old project back.
         return this.inTurn(async () => {
             const { workingCopies } = this.options;
-            const left = this.items.filter(isLeft).map(({ save }) => idOf(save));
-            if (left.length > unsent || workingCopies.find(file)?.project_id !== goneId) return false;
-            if (left.includes(this.current?.id ?? "")) this.current?.cancel.abort();
-            for (const id of left) await this.forget(id);
+            if (workingCopies.find(file)?.project_id !== goneId || !(await this.forgetUnsent(account, goneId, unsent))) return false;
             await workingCopies.update((copy) => {
                 if (copy.account !== account || copy.project_id !== goneId) return copy;
                 const { split_from: _split, ...kept } = copy;
@@ -192,6 +188,26 @@ export class SaveQueue {
             });
             return true;
         });
+    }
+
+    /** The app no longer knows the project's files, which stay as they are. Its saves not sent are forgotten, `unsent` at most.
+     * false: there are more, and nothing changed. */
+    removeProject({ account, projectId, unsent }: { account: string; projectId: string; unsent: number }): Promise<boolean> {
+        // Not while one is being saved: that version would bring the project back.
+        return this.inTurn(async () => {
+            if (!(await this.forgetUnsent(account, projectId, unsent))) return false;
+            await this.options.workingCopies.remove((copy) => copy.account === account && copy.project_id === projectId);
+            return true;
+        });
+    }
+
+    /** In turn only. false: there are more than `most`, and all are kept. */
+    private async forgetUnsent(account: string, projectId: string, most: number): Promise<boolean> {
+        const left = this.items.filter(({ save }) => save.account === account && save.project_id === projectId).map(({ save }) => idOf(save));
+        if (left.length > most) return false;
+        if (left.includes(this.current?.id ?? "")) this.current?.cancel.abort();
+        for (const id of left) await this.forget(id);
+        return true;
     }
 
     /** The user agrees to upload the save's samples from outside the project's folder, now and in later saves. */

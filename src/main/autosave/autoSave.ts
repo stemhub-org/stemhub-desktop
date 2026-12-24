@@ -178,6 +178,11 @@ export class AutoSave {
         if (item && this.isAsked(item)) this.forget(file);
     }
 
+    /** The user took these files off the list: a save of them that waits would bring them back. */
+    drop(files: readonly string[]): void {
+        for (const file of files) this.forget(file);
+    }
+
     /** Asks no more about the files that aren't there now. One whose folder is gone too may be on a drive that comes back. */
     async dropGone(): Promise<void> {
         for (const { file, state } of [...this.items.values()]) {
@@ -406,8 +411,8 @@ export class AutoSave {
             isMade = true;
             this.tell(file, () => this.options.onSaved?.({ ...prepared, newProject, savedAt }));
         } catch (error) {
-            // Opened, copied or restored, but not changed.
-            if (!(error instanceof SaveError && error.kind === "unchanged")) throw error;
+            // Opened, copied or restored, but not changed. Or taken off the list meanwhile.
+            if (!(error instanceof SaveError && (error.kind === "unchanged" || error.kind === "not_linked"))) throw error;
         }
         // Unless it was saved again meanwhile.
         if (!this.items.get(pathKey(file))?.isDue) this.forget(file);
