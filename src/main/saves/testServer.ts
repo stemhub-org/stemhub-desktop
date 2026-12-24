@@ -11,6 +11,7 @@ export const MAIN = randomUUID();
 /** A server with the backend's rules on history, and one project of ME. */
 export function fakeServer() {
     const files = new Set<string>();
+    const contents = new Map<string, Buffer>();
     const branches = new Map<string, { name: string; start: string | null; by?: string; project?: string }>([[MAIN, { name: "main", start: null }]]);
     const projects = new Map<string, Project>([[PROJECT, { id: PROJECT, name: "Night Drive", owner_id: ME }]]);
     const versions = new Map<string, NewVersion & { branch: string; by?: string; at: string; from?: string | null }>();
@@ -36,8 +37,15 @@ export function fakeServer() {
         },
         checkMissing: vi.fn(async (_project: string, sha256s: readonly string[]) => sha256s.filter((sha256) => !files.has(sha256))),
         uploadFile: vi.fn(async (_project: string, sha256: string, path: string, _signal?: AbortSignal) => {
-            readFileSync(path);
+            contents.set(sha256, readFileSync(path));
             files.add(sha256);
+        }),
+        downloadFile: vi.fn(async (_project: string, sha256: string, _signal?: AbortSignal): Promise<AsyncIterable<Uint8Array>> => {
+            const content = contents.get(sha256);
+            if (!content) throw new ApiError("refused", "File not found", { status: 404 });
+            return (async function* () {
+                yield content;
+            })();
         }),
         createVersion: vi.fn(async (branch: string, version: NewVersion) => {
             if (!branches.has(branch)) throw new ApiError("refused", "Branch not found", { status: 404 });
@@ -98,6 +106,9 @@ export function fakeServer() {
             const closed = { ...proposals.get(id)!, status: "CLOSED" };
             proposals.set(id, closed);
             return closed;
+        }),
+        deleteBranch: vi.fn(async (id: string) => {
+            if (!branches.delete(id)) throw new ApiError("refused", "Branch not found", { status: 404 });
         }),
         createBranch: vi.fn(async (project: string, name: string, start: string | null) => {
             if (start !== null && !versions.has(start)) throw new ApiError("refused", "no such start", { status: 400 });

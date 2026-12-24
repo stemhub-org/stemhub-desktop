@@ -61,14 +61,17 @@ function strangerCard({ file, state, candidates, problem }: PendingFile): Card {
     };
 }
 
+/** The file the user works on: the last one saved or restored of those there. null: none is. */
+export function fileWorkedOn(copies: readonly WorkingCopy[], isThere: (copy: WorkingCopy) => boolean): WorkingCopy | null {
+    const present = copies.filter((copy) => !copy.listen_only && isThere(copy));
+    return present.find(isFollowed) ?? present[0] ?? null;
+}
+
 /** The file the user works on, then the versions brought back beside it. The project's other files, such as "Song" once "Song_2" is there, have no card. */
 function cardsOf(copies: readonly WorkingCopy[], known: Known): readonly Card[] {
     // Those just to listen to never stand for the project, unless there is nothing else.
-    const working = copies.filter((copy) => !copy.listen_only);
-    const present = (working.length > 0 ? working : copies).filter(isThere(known));
+    const main = fileWorkedOn(copies, isThere(known)) ?? copies.find((copy) => !copy.listen_only) ?? copies.find(isThere(known)) ?? copies[0]!;
     const isRestored = ({ file }: WorkingCopy) => known.presence.get(file)?.isRestored === true;
-    const followed = present.filter(isFollowed);
-    const main = followed.find((copy) => holdsLast(copy, known)) ?? followed.find((copy) => !isRestored(copy)) ?? followed[0] ?? present.find((copy) => !isRestored(copy)) ?? present[0] ?? working[0] ?? copies[0]!;
     const others = copies.filter((copy) => copy !== main && isThere(known)(copy) && (copy.listen_only || isRestored(copy)));
     const { project_id: projectId } = main;
     const card = (copy: WorkingCopy, id: string, state: ProjectState): Card => ({
@@ -90,10 +93,6 @@ function headFor({ branch_id }: WorkingCopy, { server }: Known): Head | null {
     const head = server?.heads.get(branch_id);
     return head && head !== "gone" ? head : null;
 }
-
-/** Whether this file has the last version of its branch, sent or not. */
-const holdsLast = (copy: WorkingCopy, known: Known): boolean =>
-    copy.version_id !== null && (headFor(copy, known)?.versionId === copy.version_id || queuedAs(known, copy.version_id) !== undefined);
 
 function versionOf(copy: WorkingCopy, known: Known): Card["version"] {
     if (copy.version_id === null) return null;
@@ -117,11 +116,12 @@ function stateOf(main: WorkingCopy, copies: readonly WorkingCopy[], known: Known
     const queued = known.queued.filter(({ save }) => save.project_id === projectId);
     const refused = refusedIn(queued);
     // Sending it again wouldn't help.
-    if (refused?.kind === "refused" && isFollowed(main) && isThere(known)(main) && known.server?.projects.every(({ id }) => id !== projectId)) return { kind: "gone", unsent: queued.length };
+    if (refused?.kind === "refused" && isThere(known)(main) && known.server?.projects.every(({ id }) => id !== projectId)) return { kind: "gone", unsent: queued.length, isFollowed: isFollowed(main) };
     if (refused) return refused;
     if (!isThere(known)(main)) return { kind: "missing", drive: known.presence.get(main.file)?.drive ?? null, folder: known.labelOf(dirname(main.file)) };
     const unsent = unsentOf(copies, known);
     if (unsent) return unsent;
+    if (isGone(main, known)) return { kind: "gone", unsent: 0, isFollowed: isFollowed(main) };
     if (main.listen_only) return { kind: "listen_only" };
     return main.stopped ? { kind: "stopped" } : comparedOf(main, known);
 }
@@ -148,13 +148,16 @@ function unsentOf(copies: readonly WorkingCopy[], known: Known): ProjectState | 
     return { kind: "waiting", problem: queued.find((one) => one.problem !== null)?.problem ?? null };
 }
 
+/** One made since StemHub was asked is only known by its version, or not yet. */
+const isGone = ({ project_id, branch_id, version_id }: WorkingCopy, { server }: Known): boolean =>
+    server !== null && version_id !== null && server.heads.get(branch_id) === undefined && server.projects.every(({ id }) => id !== project_id);
+
 function comparedOf(main: WorkingCopy, known: Known): ProjectState {
     const { server, account, now } = known;
     if (server === null) return { kind: "unchecked" };
     const project = server.projects.find(({ id }) => id === main.project_id);
     const head = server.heads.get(main.branch_id);
-    // One made since StemHub was asked is only known by its version, or not yet.
-    if (head === undefined) return project || main.version_id === null ? { kind: "unchecked" } : { kind: "gone", unsent: 0 };
+    if (head === undefined) return { kind: "unchecked" };
     if (head === "gone") return { kind: "branch_gone" };
     if (head === null) return { kind: "empty" };
     if (head.versionId !== main.version_id) return { kind: "newer", author: head.author?.name ?? null, isMine: head.author?.id === account };

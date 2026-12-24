@@ -15,21 +15,22 @@ const branchName = z.string().max(MAX_BRANCH_NAME_LENGTH).transform(branchNameFr
 const thenSchema: z.ZodType<RestoreThen> = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("continue"), branchId: z.guid() }),
     z.object({ kind: z.literal("new_branch"), name: branchName }),
-    z.object({ kind: z.literal("listen") }),
 ]);
 const requestedSchema = z.object({ projectId, versionId, number: z.int().positive().nullable() });
 const actionSchema: z.ZodType<ProjectAction> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("open"), file }),
-    requestedSchema.extend({ type: z.literal("restore_version"), then: thenSchema, isOpened: z.boolean() }),
+    requestedSchema.extend({ type: z.literal("restore_version"), then: thenSchema, file: file.nullable(), isOpened: z.boolean() }),
     z.object({ type: z.literal("new_branch"), file, versionId, name: branchName }),
     z.object({ type: z.literal("replace_main"), projectId, branchId: z.guid(), versionId, mainId: z.guid(), mainVersionId: versionId.nullable() }),
+    z.object({ type: z.literal("delete_branch"), projectId, branchId: z.guid() }),
     z.object({ type: z.literal("choose_restore_folder"), projectId }),
     z.object({ type: z.literal("set_message"), versionId, message: z.string().max(MAX_MESSAGE_LENGTH).nullable() }),
     z.object({ type: z.enum(["stop", "resume", "restore", "cancel_restore", "seen_own_branch"]), projectId }),
     z.object({ type: z.literal("new_project"), file, unsent: z.int().nonnegative() }),
+    z.object({ type: z.literal("remove_project"), projectId, unsent: z.int().nonnegative() }),
     z.object({ type: z.enum(["approve", "retry", "discard"]), versionId }),
     z.object({ type: z.literal("answer"), file, projectId: projectId.nullable() }),
-    z.object({ type: z.enum(["dismiss", "locate"]), file }),
+    z.object({ type: z.enum(["dismiss", "locate", "remove_file"]), file }),
     z.object({ type: z.literal("send_files"), files: z.array(file).max(MAX_FOUND) }),
     z.object({ type: z.literal("add_folder") }),
     z.object({ type: z.enum(["follow_folder", "remove_folder"]), path: z.string().min(1) }),

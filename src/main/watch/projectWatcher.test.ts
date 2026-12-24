@@ -11,6 +11,8 @@ let root: string;
 let projects: string;
 let watcher: ProjectWatcher;
 const onSaved = vi.fn();
+const onSaving = vi.fn();
+const onUnsaved = vi.fn();
 const write = (path: string, content = "project") => {
     const file = join(projects, path);
     mkdirSync(dirname(file), { recursive: true });
@@ -19,7 +21,7 @@ const write = (path: string, content = "project") => {
 };
 const start = async (more: Partial<WatcherOptions> = {}) => {
     watcher?.close();
-    watcher = new ProjectWatcher({ trees: () => [projects], onSaved, patience: { quietMs: QUIET, pollMs: 20, lockedMs: 400 }, checkMs: 60, settleMs: 100, ...more });
+    watcher = new ProjectWatcher({ trees: () => [projects], onSaved, onSaving, onUnsaved, patience: { quietMs: QUIET, pollMs: 20, lockedMs: 400 }, checkMs: 60, settleMs: 100, ...more });
     await watcher.check();
 };
 const saved = () => onSaved.mock.calls.map(([file]) => file as string);
@@ -32,7 +34,7 @@ beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "stemhub-watch-"));
     projects = join(root, "Projects");
     mkdirSync(projects);
-    onSaved.mockReset();
+    for (const mock of [onSaved, onSaving, onUnsaved]) mock.mockReset();
 });
 afterEach(() => {
     watcher.close();
@@ -51,6 +53,27 @@ describe("ProjectWatcher", { timeout: 30_000 }, () => {
         await expectSaved(file, file, live);
         await settle();
         expect(onSaved).toHaveBeenCalledTimes(3);
+    });
+
+    it("tells of a save before it is sure to be over, once", async () => {
+        await start({ patience: { quietMs: 1_000, pollMs: 20, lockedMs: 400 } });
+        const file = write("Song.flp", "one");
+        await vi.waitFor(() => expect(onSaving).toHaveBeenCalledExactlyOnceWith(file, expect.any(Number)), 10_000);
+        expect(onSaved).not.toHaveBeenCalled();
+        // The DAW wasn't done.
+        writeFileSync(file, "one, longer");
+        await expectSaved(file);
+        expect(onSaving).toHaveBeenCalledOnce();
+        expect(onUnsaved).not.toHaveBeenCalled();
+    });
+
+    it("takes back a save told too early", async () => {
+        await start({ patience: { quietMs: 600, pollMs: 20, lockedMs: 400 } });
+        const file = write("Song.flp", "one");
+        await vi.waitFor(() => expect(onSaving).toHaveBeenCalled(), 10_000);
+        rmSync(file);
+        await vi.waitFor(() => expect(onUnsaved).toHaveBeenCalledExactlyOnceWith(file), 10_000);
+        expect(onSaved).not.toHaveBeenCalled();
     });
 
     it("waits for a slow save to end", async () => {
@@ -105,6 +128,7 @@ describe("ProjectWatcher", { timeout: 30_000 }, () => {
         renameSync(old, join(projects, "Old.flp"));
         await settle();
         expect(saved()).toEqual([]);
+        expect(onSaving).not.toHaveBeenCalled();
         // Not copied: on Windows, a copy keeps the date.
         write("New.flp");
         await expectSaved(join(projects, "New.flp"));

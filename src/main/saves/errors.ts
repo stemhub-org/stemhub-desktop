@@ -7,8 +7,9 @@
  * - not_linked: the app doesn't know which StemHub project this file belongs to
  * - other_account: another user of this computer linked this file
  * - unchanged: the file is the same as the version it holds
+ * - unsent: what the file holds isn't on StemHub, and can't be now
  */
-export type SaveErrorKind = "not_a_project" | "project_unreadable" | "too_many_files" | "disk_full" | "not_linked" | "other_account" | "unchanged";
+export type SaveErrorKind = "not_a_project" | "project_unreadable" | "too_many_files" | "disk_full" | "not_linked" | "other_account" | "unchanged" | "unsent";
 
 export class SaveError extends Error {
     constructor(

@@ -1,12 +1,13 @@
 // Every save goes through here: copied on this computer first, then sent when
 // possible. Online or offline, after a crash or a network cut, the path is the same.
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { Version } from "../api/schemas";
 import { sha256OfFile } from "../files/disk";
 import { pathKey } from "../files/manifest";
-import type { WorkingCopies, WorkingCopy } from "../workingCopies";
+import { isFollowed, type Held, type WorkingCopies, type WorkingCopy } from "../workingCopies";
 import { BranchRefused, SaveError } from "./errors";
 import { createOwnBranch, findOwnBranch, newBranchName } from "./newBranch";
 import { messageOf, prepareSave, type Prepared } from "./prepare";
@@ -64,6 +65,10 @@ export interface QueueOptions {
 export interface NewSave {
     projectFile: string;
     message: string | null;
+    /** The version's id, if it was told already. */
+    versionId?: string;
+    /** Even if the file is as it was at its last version. */
+    isForced?: boolean;
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
 }
@@ -104,6 +109,8 @@ export class SaveQueue {
     private loop: Promise<void> = Promise.resolve();
     private interrupt: () => void = () => undefined;
     private isNudged = false;
+    /** Those who wait for something to change. */
+    private readonly waiting = new Set<() => void>();
 
     private constructor(
         private readonly options: QueueOptions,
@@ -116,6 +123,7 @@ export class SaveQueue {
     static async open(options: QueueOptions): Promise<SaveQueue> {
         const { saves } = await options.store.list();
         const queue = new SaveQueue(options, saves);
+        for (const { file, replacing } of options.workingCopies.list()) if (replacing) await queue.settled(file);
         await queue.catchUp();
         queue.loop = queue.run();
         return queue;
@@ -126,19 +134,19 @@ export class SaveQueue {
     }
 
     /** Copies the project as it is now, to send it as soon as possible. Ends once the copy is safe. */
-    save({ projectFile, message, signal, onProgress }: NewSave): Promise<Prepared> {
+    save({ projectFile, message, versionId, isForced = false, signal, onProgress }: NewSave): Promise<Prepared> {
         // One at a time: the second save of a file builds on the first.
         return this.inTurn(async () => {
             signal?.throwIfAborted();
             const { store, workingCopies, documents, sharedFolders, knownAccount } = this.options;
-            const copy = workingCopies.find(projectFile);
-            if (!copy) throw new SaveError("not_linked", "Choisis d’abord à quel projet StemHub appartient ce fichier.");
-            await refuseUnchanged(copy);
+            const copy = await this.settled(projectFile);
+            if (!isForced && !(await isChanged(copy))) throw new SaveError("unchanged", "Rien n’a changé depuis la dernière version. Sauvegarde d’abord le projet dans ton logiciel.");
             const user = knownAccount();
             if (user !== null && user !== copy.account) throw new SaveError("other_account", "Ce fichier est suivi par un autre compte StemHub. Connecte-toi avec ce compte, ou choisis un de tes projets.");
             const request = {
                 projectFile,
                 message,
+                versionId,
                 account: copy.account,
                 projectId: copy.project_id,
                 branchId: copy.branch_id,
@@ -157,6 +165,99 @@ export class SaveQueue {
         });
     }
 
+    /** Ends once what the file holds is a version on StemHub, making one if needed: nothing is lost then if the file is replaced.
+     * Fails, saying why, when that can't be now. `isGone`: StemHub no longer has the version it was at. */
+    async secure(projectFile: string, { isGone = false, signal }: { isGone?: boolean; signal?: AbortSignal } = {}): Promise<void> {
+        const copy = this.options.workingCopies.find(projectFile);
+        if (!copy) throw notLinked();
+        // Without a version, what it holds is on none, even if it hasn't changed: its project was deleted.
+        const isForced = isGone || copy.version_id === null;
+        if (isForced || (await isChanged(copy))) {
+            if (!isFollowed(copy)) throw unsent(projectFile, "Son suivi est arrêté : reprends-le, puis réessaie.");
+            await this.save({ projectFile, message: null, isForced, signal }).catch((error: unknown) => {
+                // Saved in the meantime.
+                if (!(error instanceof SaveError && error.kind === "unchanged")) throw error;
+            });
+        }
+        // What stopped them before may be over.
+        for (const { save, state } of this.leadingTo(projectFile)) if (state === "waiting") this.change(idOf(save), { problem: null, retryAt: 0 });
+        this.nudge();
+        const ending = AbortSignal.any([this.closing.signal, ...(signal ? [signal] : [])]);
+        for (let left = this.leadingTo(projectFile); left.length > 0; left = this.leadingTo(projectFile)) {
+            ending.throwIfAborted();
+            const stuck = left.find(({ state, problem }) => state !== "sending" && (state !== "waiting" || problem !== null));
+            if (stuck) throw unsent(projectFile, stuck.state === "needs_approval" ? "Sa dernière version attend ton accord pour ses samples." : (stuck.problem ?? "Sa dernière version vient d’un autre compte."));
+            await this.nextChange(ending);
+        }
+    }
+
+    /** Puts another version in the file, with `put`, and records it. Its last contents must be on StemHub (`secure`):
+     * false if they aren't any more, and nothing changed. `put` calls `check` right before it changes the file. */
+    replace(projectFile: string, held: Held, put: (check: () => Promise<void>) => Promise<void>): Promise<boolean> {
+        // Not while it is being saved, and no save sees the file and its record apart.
+        return this.inTurn(async () => {
+            const { workingCopies } = this.options;
+            const copy = await this.settled(projectFile);
+            if (copy.version_id === null || this.leadingTo(projectFile).length > 0 || (await isChanged(copy))) return false;
+            const now = () => workingCopies.find(projectFile) ?? copy;
+            await workingCopies.set({ ...now(), replacing: held });
+            try {
+                await put(async () => {
+                    this.closing.signal.throwIfAborted();
+                    // The DAW may save while another program holds the file.
+                    if (await isChanged(copy)) throw new ChangedMeanwhile();
+                });
+            } catch (error) {
+                await workingCopies.set(withoutReplacing(now()));
+                if (error instanceof ChangedMeanwhile) return false;
+                throw error;
+            }
+            await workingCopies.set(withHeld(now(), held));
+            return true;
+        });
+    }
+
+    /** The record of a file. A crash can come while a version is put in it: its contents tell whether that was done. */
+    private async settled(projectFile: string): Promise<WorkingCopy> {
+        const { workingCopies } = this.options;
+        const copy = workingCopies.find(projectFile);
+        if (!copy) throw notLinked();
+        if (!copy.replacing) return copy;
+        const sha256 = await sha256OfFile(projectFile).catch(() => null);
+        // On a drive that is away: later.
+        if (sha256 === null) return copy;
+        // Neither of the two: saved in the DAW since, most likely on top of the new one.
+        const isAsBefore = sha256 === copy.sha256 && sha256 !== copy.replacing.sha256;
+        const settled = isAsBefore ? withoutReplacing(copy) : withHeld(copy, copy.replacing);
+        await workingCopies.update((other) => (pathKey(other.file) === pathKey(copy.file) ? settled : other));
+        return settled;
+    }
+
+    /** The saves not sent yet of what this file holds or held, and those they build on. */
+    private leadingTo(projectFile: string): readonly Item[] {
+        const key = pathKey(projectFile);
+        const before = (item: Item): readonly Item[] => {
+            const parent = this.find(item.save.version.expected_head_version_id ?? "");
+            return parent ? [...before(parent), item] : [item];
+        };
+        // Its last save has another path if the file was moved since, or copied.
+        const last = this.options.workingCopies.find(projectFile)?.version_id ?? null;
+        return [...new Set(this.items.filter(({ save }) => pathKey(save.project_file) === key || idOf(save) === last).flatMap(before))];
+    }
+
+    private async nextChange(signal: AbortSignal): Promise<void> {
+        const { promise, resolve, reject } = Promise.withResolvers<void>();
+        const stop = () => reject(signal.reason as Error);
+        signal.addEventListener("abort", stop, { once: true });
+        this.waiting.add(resolve);
+        try {
+            await promise;
+        } finally {
+            this.waiting.delete(resolve);
+            signal.removeEventListener("abort", stop);
+        }
+    }
+
     /** The next saves of a file go on this branch, which starts from the version it holds, or has it as `sameId`. false: the file holds another one by now. */
     moveToBranch(file: string, versionId: string, branchId: string, sameId = versionId): Promise<boolean> {
         // Not while it is being saved: that version goes where the file was.
@@ -173,14 +274,10 @@ export class SaveQueue {
     /** The files of a project that is gone go on with another. Its saves not sent were for it alone: they are forgotten,
      * `unsent` at most. false: there are more by now, and nothing changed. */
     async moveToProject({ account, goneId, projectId, branchId, file, unsent }: ProjectMove): Promise<boolean> {
-        const isLeft = ({ save }: Item) => save.account === account && save.project_id === goneId;
         // Not while one is being saved: that version would bring the old project back.
         return this.inTurn(async () => {
             const { workingCopies } = this.options;
-            const left = this.items.filter(isLeft).map(({ save }) => idOf(save));
-            if (left.length > unsent || workingCopies.find(file)?.project_id !== goneId) return false;
-            if (left.includes(this.current?.id ?? "")) this.current?.cancel.abort();
-            for (const id of left) await this.forget(id);
+            if (workingCopies.find(file)?.project_id !== goneId || !(await this.forgetUnsent(account, goneId, unsent))) return false;
             await workingCopies.update((copy) => {
                 if (copy.account !== account || copy.project_id !== goneId) return copy;
                 const { split_from: _split, ...kept } = copy;
@@ -189,6 +286,26 @@ export class SaveQueue {
             });
             return true;
         });
+    }
+
+    /** The app no longer knows the project's files, which stay as they are. Its saves not sent are forgotten, `unsent` at most.
+     * false: there are more, and nothing changed. */
+    removeProject({ account, projectId, unsent }: { account: string; projectId: string; unsent: number }): Promise<boolean> {
+        // Not while one is being saved: that version would bring the project back.
+        return this.inTurn(async () => {
+            if (!(await this.forgetUnsent(account, projectId, unsent))) return false;
+            await this.options.workingCopies.remove((copy) => copy.account === account && copy.project_id === projectId);
+            return true;
+        });
+    }
+
+    /** In turn only. false: there are more than `most`, and all are kept. */
+    private async forgetUnsent(account: string, projectId: string, most: number): Promise<boolean> {
+        const left = this.items.filter(({ save }) => save.account === account && save.project_id === projectId).map(({ save }) => idOf(save));
+        if (left.length > most) return false;
+        if (left.includes(this.current?.id ?? "")) this.current?.cancel.abort();
+        for (const id of left) await this.forget(id);
+        return true;
     }
 
     /** The user agrees to upload the save's samples from outside the project's folder, now and in later saves. */
@@ -465,6 +582,7 @@ export class SaveQueue {
     }
 
     private notify(): void {
+        for (const go of [...this.waiting]) go();
         try {
             this.options.onChange?.();
         } catch (error) {
@@ -479,6 +597,14 @@ export class SaveQueue {
     }
 }
 
+/** The file was saved again right before being replaced. */
+class ChangedMeanwhile extends Error {}
+
+const withoutReplacing = ({ replacing: _replacing, ...copy }: WorkingCopy): WorkingCopy => copy;
+
+/** The working copy once another version is put in its file. */
+const withHeld = ({ split_from: _split, missing_samples: _missing, stopped: _stopped, replacing: _replacing, ...copy }: WorkingCopy, held: Held): WorkingCopy => ({ ...copy, ...held });
+
 /** The working copy once saved: the file holds the new version, sent or not. */
 const holding = ({ missing_samples: _restored, ...copy }: WorkingCopy, save: Save): WorkingCopy => ({
     ...copy,
@@ -487,9 +613,11 @@ const holding = ({ missing_samples: _restored, ...copy }: WorkingCopy, save: Sav
     sha256: save.version.manifest.project_files[0]?.sha256 ?? null,
 });
 
-async function refuseUnchanged({ file, sha256 }: WorkingCopy): Promise<void> {
-    if (sha256 === null) return;
-    // A file that can't be read is reported by the save itself.
-    const current = await sha256OfFile(file).catch(() => null);
-    if (current === sha256) throw new SaveError("unchanged", "Rien n’a changé depuis la dernière version. Sauvegarde d’abord le projet dans ton logiciel.");
+const notLinked = () => new SaveError("not_linked", "Choisis d’abord à quel projet StemHub appartient ce fichier.");
+
+const unsent = (file: string, reason: string) => new SaveError("unsent", `Ce que contient ${basename(file)} n’est pas encore sur StemHub : il n’a pas été remplacé. ${reason}`);
+
+/** Whether the file has other contents than its last version, or can't be read: the save itself reports it. */
+async function isChanged({ file, sha256 }: WorkingCopy): Promise<boolean> {
+    return sha256 === null || (await sha256OfFile(file).catch(() => null)) !== sha256;
 }

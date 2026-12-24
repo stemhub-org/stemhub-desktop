@@ -8,7 +8,6 @@ export interface LastSaveKeeper {
     get(): LastSave | null;
     saved(saved: Pick<AutoSaved, "save" | "savedAt">): void;
     sent(sent: Sent): void;
-    described(versionId: string, message: string | null): void;
     clear(): void;
 }
 
@@ -24,17 +23,16 @@ export function keepLastSave(nameOf: (save: Save) => Promise<VersionName>, onCha
     return {
         get: () => last,
         saved({ save, savedAt }) {
-            const { version_id: versionId, message, manifest } = save.version;
-            last = { versionId, projectName: fileNameOf(save.project_file), number: null, dawName: manifest.daw.name, message, savedAt, isSent: false };
+            const { version_id: versionId, manifest } = save.version;
+            last = { versionId, projectName: fileNameOf(save.project_file), number: null, dawName: manifest.daw.name, savedAt, isSent: false };
             onChange();
             void name(save);
         },
         sent({ save, version }) {
-            change(version.id, { isSent: true, message: version.message });
+            change(version.id, { isSent: true });
             // Its number is another one on a new branch, and wasn't known if it was saved offline.
             if (save.own_branch || last?.number === null) void name(save);
         },
-        described: (versionId, message) => change(versionId, { message: message?.trim() || null }),
         clear() {
             last = null;
             onChange();

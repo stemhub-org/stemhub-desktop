@@ -65,6 +65,18 @@ describe("importPluginRecord", () => {
         expect(workingCopies.list().map(({ file }) => file)).toEqual([known.file, join(root, "new.flp")]);
     });
 
+    it("doesn't bring back a file the user took off the list, after a restart either", async () => {
+        const removed = saved("removed.flp");
+        write(removed);
+        await run();
+        await workingCopies.remove(({ file }) => file === removed.file);
+        await run();
+        expect(workingCopies.list()).toEqual([]);
+        workingCopies = await WorkingCopies.open(join(root, "working-copies.json"));
+        await run();
+        expect(workingCopies.list()).toEqual([]);
+    });
+
     it("asks the server nothing without a record, or once everything is known", async () => {
         await run();
         write(saved("a.flp"));

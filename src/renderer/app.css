@@ -84,10 +84,63 @@
     text-transform: none;
 }
 
-/* The website gives a change the whole width of its page; here it shares it with the history. */
+/* The website gives a change the whole width of its page; here it is beside the history, on two lines as on a small screen. */
 .studio .version-detail .change-row {
-    grid-template-columns: minmax(80px, 1fr) minmax(80px, 1.2fr) 72px auto;
-    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 4px 12px;
+    padding: 10px 0;
+}
+.studio .version-detail .change-row > :is(strong, .change-levels, .change-setting:last-child) {
+    grid-column: 1 / -1;
+}
+.studio .version-detail .change-levels {
+    grid-row: 3;
+}
+.studio .version-detail .change-row > .change-values {
+    grid-column: 2;
+}
+
+/* The versions on their line, as the website's: these rows hold more than one button. */
+.studio .version-list li {
+    position: relative;
+    isolation: isolate;
+}
+.studio .version-list li::before {
+    content: "";
+    position: absolute;
+    left: 19px;
+    inset-block: 0;
+    border-left: 1px solid var(--line);
+    pointer-events: none;
+}
+.studio .version-list li::after {
+    content: "";
+    position: absolute;
+    left: 15px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--foreground-muted);
+    border-radius: 50%;
+    background: var(--surface);
+    pointer-events: none;
+}
+.studio .version-list [data-shown]::after {
+    border-color: var(--focus);
+    background: var(--focus);
+}
+.studio .version-list [data-shown] > span,
+.studio .version-list [aria-current] {
+    color: var(--focus);
+    font-weight: 600;
+}
+/* Its area is the whole row (::after). Scaled while pressed, as the website's buttons, it would shrink to the text and lose the click. */
+.studio .version-list .version-pick:enabled:active {
+    translate: none;
+    scale: none;
+}
+.studio .version-list .moving-surface {
+    border-color: color-mix(in srgb, var(--focus) 15%, transparent);
+    background: color-mix(in srgb, var(--focus) 8%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

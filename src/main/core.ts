@@ -10,16 +10,14 @@ import { isInUse } from "./files/disk";
 import { isInside } from "./files/folderFiles";
 import { importPluginRecord, type ImportOptions } from "./pluginRecord";
 import { LocalProjects, WatchedFolders } from "./projects";
-import { restoreVersion, type Restored, type RestoreOptions, type RestoreRequest } from "./restores";
 import { SaveError, SaveQueue, SaveStore, type QueueOptions, type Save } from "./saves";
-import { refuseGoingOn, refuseTaken } from "./projects/branches";
+import { restorer, type Restore } from "./restorer";
 import type { Session } from "./session";
-import type { RestoreThen } from "../shared/projects";
 import { openSignedInUsers, type SignedInUser, type SignedInUsers } from "./signedInUser";
 import { teamActivity, type TeamActivity } from "./teamActivity";
 import { versionNames, type VersionName } from "./versionNames";
 import { ProjectWatcher } from "./watch";
-import { isProjectStopped, WorkingCopies } from "./workingCopies";
+import { WorkingCopies } from "./workingCopies";
 
 const IMPORT_RETRY_MS = 60_000;
 
@@ -48,8 +46,9 @@ export interface CoreOptions {
     onSent?: QueueOptions["onSent"];
     /** A save in the DAW became a version, sent or not yet. */
     onAutoSaved?: AutoSaveOptions["onSaved"];
-    /** A version was given another message, by any window. */
-    onDescribed?: (versionId: string, message: string | null) => void;
+    /** Before that: the version is about to be made, then maybe wasn't. */
+    onAutoSaving?: AutoSaveOptions["onSaving"];
+    onNotAutoSaved?: AutoSaveOptions["onNotSaved"];
 }
 
 export interface Core {
@@ -67,9 +66,7 @@ export interface Core {
     nameOf(save: Save): Promise<VersionName>;
     /** Changes a version's message, sent or not. */
     setMessage(versionId: string, message: string | null): Promise<void>;
-    /** Restores a version, and records what its project file holds: a save of it builds on this version.
-     * Without `then`, it goes on with `branchId`, or else the version's, unless the user wants no more versions of the project. */
-    restore(request: RestoreRequest & { then?: RestoreThen; branchId?: string }, options?: Pick<RestoreOptions, "signal" | "onProgress">): Promise<Restored>;
+    restore: Restore;
     /** Before the app quits: ends once the saves being copied are safe. */
     close(): Promise<void>;
 }
@@ -105,46 +102,20 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         isReady: () => !plugin.isRunning() && options.isSetUp(),
         onChange,
         onSaved: options.onAutoSaved,
+        onSaving: options.onAutoSaving,
+        onNotSaved: options.onNotAutoSaved,
     });
     const watcher = new ProjectWatcher({
         trees: () => folders.paths(),
         folders: () => workingCopies.list().map(({ file }) => dirname(file)),
+        onSaving: (file, modifiedMs) => void autoSave.announce(file, modifiedMs),
+        onUnsaved: (file) => autoSave.unsaved(file),
         onSaved: (file, modifiedMs) => autoSave.saved(file, modifiedMs),
         since: seen.atStart,
         isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),
     });
     const names = versionNames(users.signedIn);
-    const restore: Core["restore"] = async ({ then, branchId: wantedId, ...request }, { signal, onProgress } = {}) => {
-        // Never goes on with the next user's session.
-        const { account, api: own } = await users.signedIn();
-        const [{ branch_id }, branches] = await Promise.all([own.getVersion(request.versionId), own.listBranches(request.projectId)]);
-        // Or the saves that follow would go to another project's branch.
-        if (!branches.some(({ id }) => id === branch_id)) throw new ApiError("refused", "Cette version n’est pas dans ce projet.");
-        if (then?.kind === "new_branch") refuseTaken(then.name, branches);
-        let branchId = (then?.kind === "continue" ? then.branchId : wantedId) ?? branch_id;
-        if (branchId !== branch_id) await refuseGoingOn(branchId, request.versionId, branches, own);
-        const beforeEnd = async () => {
-            if (then?.kind === "new_branch") branchId = (await own.createBranch(request.projectId, then.name, request.versionId)).id;
-        };
-        const restored = await restoreVersion(request, { api: own, documents, signal, onProgress, beforeEnd });
-        const isStopped = then === undefined && isProjectStopped(workingCopies.list().filter((copy) => copy.account === account), request.projectId);
-        const missing = [...restored.missing, ...restored.uncorrected];
-        await workingCopies.set({
-            file: restored.projectFile,
-            account,
-            project_id: request.projectId,
-            branch_id: branchId,
-            version_id: request.versionId,
-            sha256: restored.projectSha256,
-            approved_outside: [],
-            // The user wants no more versions of this project.
-            ...(isStopped && { stopped: true }),
-            ...(then?.kind === "listen" && { listen_only: true }),
-            ...(missing.length > 0 && { missing_samples: missing }),
-        });
-        void watcher.check();
-        return restored;
-    };
+    const restore = restorer({ signedIn: users.signedIn, queue, workingCopies, documents, onRestored: () => void watcher.check() });
     const setMessage: Core["setMessage"] = async (versionId, message) => {
         const text = message?.trim() || null;
         const queued = queue.list().find(({ save }) => save.version.version_id === versionId);
@@ -155,7 +126,6 @@ export async function openCore(options: CoreOptions): Promise<Core> {
             await own.updateMessage(versionId, text);
         }
         shown.described(versionId, text);
-        options.onDescribed?.(versionId, text);
     };
     const shown = new LocalProjects({
         workingCopies,

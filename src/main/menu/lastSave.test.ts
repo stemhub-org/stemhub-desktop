@@ -5,8 +5,8 @@ import type { VersionName } from "../versionNames";
 import { keepLastSave, type LastSaveKeeper } from "./lastSave";
 
 const saveOf = (version_id: string, own_branch: Save["own_branch"] = null) =>
-    ({ version: { version_id, message: null, manifest: { daw: { name: "Some DAW", version: null } } }, project_file: "/Music/Night Drive.flp", own_branch }) as unknown as Save;
-const sentOf = (save: Save, message: string | null = null) => ({ save, version: { id: save.version.version_id, message } }) as Sent;
+    ({ version: { version_id, manifest: { daw: { name: "Some DAW", version: null } } }, project_file: "/Music/Night Drive.flp", own_branch }) as unknown as Save;
+const sentOf = (save: Save) => ({ save, version: { id: save.version.version_id } }) as Sent;
 const nameOf = vi.fn<(save: Save) => Promise<VersionName>>();
 const onChange = vi.fn();
 let last: LastSaveKeeper;
@@ -19,10 +19,10 @@ beforeEach(() => {
 
 it("follows a save until it is sent", async () => {
     last.saved({ save: saveOf("a"), savedAt: 5 });
-    expect(last.get()).toEqual({ versionId: "a", projectName: "Night Drive", number: null, dawName: "Some DAW", message: null, savedAt: 5, isSent: false });
+    expect(last.get()).toEqual({ versionId: "a", projectName: "Night Drive", number: null, dawName: "Some DAW", savedAt: 5, isSent: false });
     await vi.waitFor(() => expect(last.get()?.number).toBe(16));
-    last.sent(sentOf(saveOf("a"), "808"));
-    expect(last.get()).toMatchObject({ isSent: true, message: "808" });
+    last.sent(sentOf(saveOf("a")));
+    expect(last.get()).toMatchObject({ isSent: true });
     expect(nameOf).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenCalledTimes(3);
 });
@@ -45,18 +45,9 @@ it("ignores what comes about an older save, or after the user left", async () =>
     last.saved({ save: saveOf("b"), savedAt: 6 });
     late.resolve({ projectName: "Old", number: 1 });
     last.sent(sentOf(saveOf("a")));
-    last.described("a", "theirs");
     await vi.waitFor(() => expect(last.get()?.number).toBe(16));
-    expect(last.get()).toMatchObject({ versionId: "b", projectName: "Night Drive", isSent: false, message: null });
+    expect(last.get()).toMatchObject({ versionId: "b", projectName: "Night Drive", isSent: false });
     last.clear();
     last.sent(sentOf(saveOf("b")));
     expect(last.get()).toBeNull();
-});
-
-it("knows the message just written, or removed", () => {
-    last.saved({ save: saveOf("a"), savedAt: 5 });
-    last.described("a", " 808 slide ");
-    expect(last.get()?.message).toBe("808 slide");
-    last.described("a", "");
-    expect(last.get()?.message).toBeNull();
 });

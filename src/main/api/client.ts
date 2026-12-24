@@ -39,6 +39,8 @@ export interface ApiClient {
     createProject(name: string): Promise<Project>;
     listBranches(projectId: string): Promise<Branch[]>;
     createBranch(projectId: string, name: string, startVersionId: string | null): Promise<Branch>;
+    /** Its versions go with it. Only for the project's owner. */
+    deleteBranch(branchId: string): Promise<void>;
     /** Newest first. `before` is the last version of the previous page. */
     listVersions(branchId: string, page: { limit: number; before?: string }): Promise<Version[]>;
     /** What happened in a project, newest first. */
@@ -148,6 +150,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         listBranches: (projectId) => read(z.array(branchSchema), `/projects/${projectId}/branches/`),
         createBranch: (projectId, name, startVersionId) =>
             read(branchSchema, `/projects/${projectId}/branches/`, { method: "POST", json: { name, start_version_id: startVersionId } }),
+        deleteBranch: async (branchId) => {
+            const response = await send(`/branches/${branchId}`, { method: "DELETE" });
+            await reach(response.arrayBuffer());
+        },
         listVersions: (branchId, { limit, before }) => {
             const query = new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) });
             return read(z.array(versionSchema), `/branches/${branchId}/versions/?${query}`);

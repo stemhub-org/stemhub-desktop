@@ -5,9 +5,7 @@ import type { AppUpdate } from "./updates";
 export const MENU_CHANNELS = {
     read: "menu:read",
     changed: "menu:changed",
-    pause: "menu:pause",
     openAtLogin: "menu:open-at-login",
-    writeMessage: "menu:write-message",
     open: "menu:open",
     installUpdate: "menu:install-update",
     quit: "menu:quit",
@@ -22,7 +20,6 @@ export interface LastSave {
     /** null while it isn't known. */
     number: number | null;
     dawName: string;
-    message: string | null;
     /** In milliseconds. */
     savedAt: number;
     isSent: boolean;
@@ -54,10 +51,7 @@ export interface MenuBridge {
     read(): Promise<MenuState | null>;
     /** Gives what stops listening. */
     onChange(listener: (state: MenuState) => void): () => void;
-    pause(isPaused: boolean): void;
     openAtLogin(isOn: boolean): void;
-    /** Opens the corner box on the last version. */
-    writeMessage(): void;
     open(target: MenuTarget): void;
     /** Restarts the app in its new version, or opens the page to download it. */
     installUpdate(): void;

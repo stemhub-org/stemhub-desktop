@@ -1,5 +1,5 @@
-// The box in the corner of the screen after each save in the DAW: a message for the
-// version, or nothing to do. It goes away by itself, unless the user is writing.
+// The box in the corner of the screen at each save in the DAW: a message for the
+// version, or nothing to do. It goes away by itself once the version is made, unless the user is writing.
 import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -98,9 +98,11 @@ export function SaveBox() {
         if (!(event.target as Element).closest("button")) field.current?.focus();
     };
     const isWriting = isFocused || draft !== "";
+    const { isSaving = false, problem } = version;
+    const title = problem !== undefined ? "Pas enregistré" : isSaving ? "Enregistrement…" : numbered("Enregistré", " : ", version.number);
 
     return (
-        <div ref={box} className={cn("save-box p-4", isLeaving && "opacity-0")}>
+        <div ref={box} className={cn("save-box p-4", isSaving && "save-box-held", isLeaving && "opacity-0")}>
             <form
                 onSubmit={(event) => void add(event)}
                 onKeyDown={onKeyDown}
@@ -111,7 +113,7 @@ export function SaveBox() {
             >
                 <div className="flex items-center gap-2">
                     <p className="flex min-w-0 flex-1" title={version.projectName}>
-                        <StatusLed status="active" label={`${numbered("Enregistré", " : ", version.number)} · ${version.projectName}`} />
+                        <StatusLed status={problem !== undefined ? "failed" : isSaving ? "syncing" : "active"} label={`${title} · ${version.projectName}`} />
                     </p>
                     <button
                         type="button"
@@ -127,6 +129,11 @@ export function SaveBox() {
                         {version.ownBranch.from === null ? "Sa variante a été supprimée" : `« ${branchDisplayName(version.ownBranch.from)} » a des versions plus récentes`} : celle-ci est sur une nouvelle variante, <span className="text-foreground">{version.ownBranch.name}</span>
                     </p>
                 )}
+                {problem !== undefined && error === null && (
+                    <p role="alert" className="text-xs text-signal-text">
+                        {problem}
+                    </p>
+                )}
                 {step === "added" ? (
                     <div className="flex items-start gap-2.5">
                         <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
@@ -135,7 +142,7 @@ export function SaveBox() {
                             {added !== "" && <p className="truncate text-xs text-foreground-muted">{added}</p>}
                         </div>
                     </div>
-                ) : (
+                ) : (problem === undefined || isWriting) && (
                     <div className="flex items-center gap-2">
                         <Input
                             ref={field}

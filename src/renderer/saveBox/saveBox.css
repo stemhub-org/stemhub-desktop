@@ -19,7 +19,7 @@
     }
 }
 
-/* The time left before the box goes: its end is what closes it. Held while the pointer is on the box. */
+/* The time left before the box goes: its end is what closes it. Held while the pointer is on the box, and until the version is made. */
 .save-box-time {
     transform-origin: left;
     animation: save-box-time 6s linear forwards;
@@ -31,7 +31,7 @@
 .save-box-seconds::before {
     content: counter(seconds) "\00a0s";
 }
-.save-box:hover :is(.save-box-time, .save-box-seconds) {
+:is(.save-box:hover, .save-box-held) :is(.save-box-time, .save-box-seconds) {
     animation-play-state: paused;
 }
 
@@ -43,7 +43,7 @@
     .studio .save-box .save-box-seconds {
         animation: save-box-seconds 6s steps(6) forwards !important;
     }
-    .studio .save-box:hover :is(.save-box-time, .save-box-seconds) {
+    .studio :is(.save-box:hover, .save-box-held) :is(.save-box-time, .save-box-seconds) {
         animation-play-state: paused !important;
     }
 }

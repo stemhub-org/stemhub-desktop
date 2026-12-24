@@ -74,21 +74,6 @@ describe("the corner box", () => {
         expect(opened).toHaveLength(2);
     });
 
-    it("opens with the keyboard on a version whose message the user asked to write", async () => {
-        const asked = { versionId: "a", projectName: "Night Drive", number: 16, message: "808" };
-        box.ask(asked);
-        expect(shown()).toEqual({ ...asked, ownBranch: null, asked: 1 });
-        expect(opened[0]!.window.focus).toHaveBeenCalledOnce();
-        expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide")).toBeNull();
-        box.saved(saved("b"));
-        expect(opened).toHaveLength(1);
-        expect(shown()).toMatchObject({ versionId: "b", asked: null });
-        box.ask(asked);
-        // Another time, for the box to know it.
-        expect(shown()).toMatchObject({ versionId: "a", asked: 2 });
-        expect(opened[0]!.window.focus).toHaveBeenCalledTimes(2);
-    });
-
     it("stays away for a save made long ago", () => {
         box.saved(saved("a", Date.now() - 120_000));
         expect(opened).toEqual([]);
@@ -159,6 +144,115 @@ describe("the corner box", () => {
         expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "hi")).toBe(networkError("cut").message);
         expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "hi")).toMatch(/Réessaie/);
         expect(logged).toHaveBeenCalledOnce();
+    });
+
+    describe("while the version is being made", () => {
+        const saving = (versionId: string) => box.saving({ versionId, file: "C:\\Music\\Night Drive.flp", dawName: "Some DAW" });
+
+        it("is there already, then shows the version", async () => {
+            isFirst = true;
+            saving("a");
+            expect(shown()).toEqual({ versionId: "a", projectName: "Night Drive", number: null, ownBranch: null, message: null, asked: null, isSaving: true, keptBy: "Some DAW" });
+            box.saved(saved("a"));
+            expect(shown()).not.toHaveProperty("isSaving");
+            await vi.waitFor(() => expect(shown()).toMatchObject({ versionId: "a", number: 16, keptBy: "Some DAW" }));
+            expect(opened).toHaveLength(1);
+        });
+
+        it("takes the keyboard once when the user chose it, and stays away when they chose nothing", () => {
+            afterSave = "nothing";
+            saving("a");
+            box.saved(saved("a"));
+            expect(opened).toEqual([]);
+            afterSave = "ask";
+            saving("b");
+            box.saved(saved("b"));
+            expect(shown()).toMatchObject({ versionId: "b", asked: 1 });
+            expect(opened[0]!.window.focus).toHaveBeenCalledOnce();
+        });
+
+        it("gives the keyboard back at once, and the message to the version once it is there", async () => {
+            saving("a");
+            const adding = ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide");
+            expect(opened[0]!.window.blur).toHaveBeenCalledOnce();
+            // Saved again meanwhile.
+            saving("b");
+            expect(core.setMessage).not.toHaveBeenCalled();
+            box.saved(saved("a"));
+            expect(await adding).toBeNull();
+            expect(core.setMessage).toHaveBeenCalledExactlyOnceWith("a", "808 slide");
+            expect(opened[0]!.window.blur).toHaveBeenCalledOnce();
+            expect(shown()).toMatchObject({ versionId: "b", isSaving: true });
+        });
+
+        it("doesn't come back once closed", () => {
+            saving("a");
+            ask(SAVE_BOX_CHANNELS.close, "a");
+            box.saved(saved("a"));
+            expect(shown()).toBeNull();
+            expect(opened).toHaveLength(1);
+        });
+
+        it("goes when there is nothing to save, unless another version was just made", () => {
+            saving("a");
+            box.notSaved("a", null);
+            expect(shown()).toBeNull();
+            saving("b");
+            saving("c");
+            box.saved(saved("b"));
+            box.notSaved("c", null);
+            expect(shown()).toMatchObject({ versionId: "b" });
+            box.notSaved("unknown", null);
+            expect(shown()).toMatchObject({ versionId: "b" });
+        });
+
+        it("goes back to the version it showed when there is nothing more to save", async () => {
+            box.saved(saved("a"));
+            await vi.waitFor(() => expect(shown()).toMatchObject({ versionId: "a", number: 16 }));
+            saving("b");
+            saving("c");
+            box.notSaved("b", null);
+            expect(shown()).toMatchObject({ versionId: "c", isSaving: true });
+            box.notSaved("c", null);
+            expect(shown()).toMatchObject({ versionId: "a", number: 16 });
+            expect(shown()).not.toHaveProperty("isSaving");
+            expect(opened[0]!.window.close).not.toHaveBeenCalled();
+            // Not once the user closed it.
+            ask(SAVE_BOX_CHANNELS.close, "a");
+            saving("d");
+            box.notSaved("d", null);
+            expect(shown()).toBeNull();
+        });
+
+        it("isn't taken over by another project's older save", async () => {
+            saving("b");
+            box.saved(saved("other"));
+            expect(shown()).toMatchObject({ versionId: "b", isSaving: true });
+            box.saved(saved("b"));
+            expect(shown()).toMatchObject({ versionId: "b" });
+            saving("c");
+            box.saved(saved("other"));
+            box.notSaved("c", null);
+            await vi.waitFor(() => expect(shown()).toMatchObject({ versionId: "other", number: 16 }));
+        });
+
+        it("tells why there is no version, also to who writes its message", async () => {
+            saving("a");
+            const adding = ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide");
+            box.notSaved("a", "Night Drive.flp est illisible.");
+            expect(await adding).toBe("Night Drive.flp est illisible.");
+            expect(shown()).toMatchObject({ versionId: "a", isSaving: false, problem: "Night Drive.flp est illisible." });
+            expect(await ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide")).toBe("Night Drive.flp est illisible.");
+            expect(core.setMessage).not.toHaveBeenCalled();
+        });
+
+        it("goes with the user who leaves, with the message being written", async () => {
+            saving("a");
+            const adding = ask(SAVE_BOX_CHANNELS.addMessage, "a", "808 slide");
+            box.forget();
+            expect(await adding).toMatch(/n’est plus/);
+            expect(shown()).toBeNull();
+        });
     });
 
     it("takes its height from its page, within reason", () => {

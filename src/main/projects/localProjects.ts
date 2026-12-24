@@ -12,6 +12,7 @@ import type { QueuedSave, SaveQueue, Sent } from "../saves";
 import type { VersionNames } from "../versionNames";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
 import { startBranch } from "./branches";
+import { deleteBranch } from "./deleteBranch";
 import { describeFound, lookForProjects, type Found } from "./foundFiles";
 import { NewProjects } from "./newProject";
 import { presenceOf, type Presence } from "./presence";
@@ -32,11 +33,11 @@ export interface Dialogs {
 
 export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "restore" | "applications"> {
     workingCopies: WorkingCopies;
-    queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject">;
-    autoSave: Pick<AutoSave, "list" | "answer" | "saved" | "send" | "dismiss" | "dropGone" | "isOthers">;
+    queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject" | "removeProject">;
+    autoSave: Pick<AutoSave, "list" | "answer" | "saved" | "send" | "dismiss" | "drop" | "dropGone" | "isOthers">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
-    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
+    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "deleteBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
     knownAccount: () => string | null;
     setMessage: (versionId: string, message: string | null) => Promise<void>;
     /** Looks at the folders to follow again. */
@@ -68,7 +69,7 @@ export class LocalProjects {
     constructor(private readonly options: LocalProjectsOptions) {
         const { signedIn, workingCopies, onChange, onBack } = options;
         this.newProjects = new NewProjects(options.queue);
-        this.restores = new ProjectRestores({ ...options, refresh: () => this.refresh() });
+        this.restores = new ProjectRestores({ ...options, refresh: () => this.refresh(), isThere: (file) => this.isThere(file) });
         this.server = new ServerView({ signedIn, copies: () => workingCopies.list(), onChange, onBack });
     }
 
@@ -176,6 +177,8 @@ export class LocalProjects {
                 return this.startBranch(action);
             case "replace_main":
                 return this.replaceMain(action);
+            case "delete_branch":
+                return this.deleteBranch(action.projectId, action.branchId);
             case "choose_restore_folder": {
                 const account = this.account();
                 const folder = await dialogs.chooseFolder("restore");
@@ -197,6 +200,10 @@ export class LocalProjects {
                 return this.seenOwnBranch(action.projectId);
             case "new_project":
                 return this.newProject(action.file, action.unsent);
+            case "remove_project":
+                return this.removeProject(action.projectId, action.unsent);
+            case "remove_file":
+                return this.removeFile(action.file);
             case "approve":
             case "retry":
                 if (this.isMine(action.versionId)) await queue[action.type](action.versionId);
@@ -250,6 +257,32 @@ export class LocalProjects {
         await replaceMain(asked, account, this.copiesOf(account), api, queue).finally(() => this.refresh());
     }
 
+    private async deleteBranch(projectId: string, branchId: string): Promise<void> {
+        const { signedIn, queue } = this.options;
+        const { api } = await signedIn();
+        await deleteBranch(projectId, branchId, api, queue).finally(() => this.refresh());
+    }
+
+    private async removeProject(projectId: string, unsent: number): Promise<void> {
+        const { queue, autoSave, watch } = this.options;
+        const account = this.account();
+        const files = this.copiesOf(account).filter((copy) => copy.project_id === projectId).map(({ file }) => file);
+        if (!(await queue.removeProject({ account, projectId, unsent }))) throw new Refused("Ce projet a encore des versions à envoyer : elles seraient perdues. Réessaie plus tard.");
+        autoSave.drop(files);
+        watch();
+    }
+
+    private async removeFile(file: string): Promise<void> {
+        const { queue, autoSave, workingCopies, watch } = this.options;
+        const copy = this.copyOf(file);
+        if (await this.isThere(copy.file)) throw new Refused(`${basename(file)} est de nouveau là.`);
+        const key = pathKey(copy.file);
+        if (queue.list().some(({ save }) => pathKey(save.project_file) === key)) throw new Refused(`${basename(file)} a encore des versions à envoyer. Réessaie une fois envoyées.`);
+        await workingCopies.remove((other) => pathKey(other.file) === key);
+        autoSave.drop([copy.file]);
+        watch();
+    }
+
     private async seenOwnBranch(projectId: string): Promise<void> {
         const account = this.account();
         await this.options.workingCopies.update((copy) => {
@@ -275,8 +308,8 @@ export class LocalProjects {
         return this.restores.plan(version).catch((error: unknown) => ({ problem: problemOf(error, "plan a restore") }));
     }
 
-    private async restoreVersion({ then, isOpened, ...version }: Extract<ProjectAction, { type: "restore_version" }>, openPath: (file: string) => Promise<string>): Promise<void> {
-        const restored = await this.restores.restore(version, then);
+    private async restoreVersion({ then, file, isOpened, ...version }: Extract<ProjectAction, { type: "restore_version" }>, openPath: (file: string) => Promise<string>): Promise<void> {
+        const restored = await this.restores.restore(version, then, file);
         if (restored === null) return;
         warn(samplesWarning(restored, isOpened));
         if (isOpened) await this.open(restored.projectFile, openPath);

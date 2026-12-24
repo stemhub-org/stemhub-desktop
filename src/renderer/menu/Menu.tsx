@@ -8,13 +8,11 @@ import { StatusLed } from "@/components/ui/StatusLed";
 import { describeActivity } from "@/lib/activityText";
 import { plural } from "@/lib/format";
 import { formatTimeAgo } from "@/lib/time";
-import type { LastSave, MenuState } from "../../shared/menu";
+import type { MenuState } from "../../shared/menu";
 import { Switch } from "../Switch";
 import { timeOf } from "../timeOf";
 import { useReportedHeight } from "../useReportedHeight";
 import { useMenuState } from "./useMenuState";
-
-const nameOf = ({ number }: LastSave) => (number === null ? "cette version" : `v${number}`);
 
 export function Menu() {
     const state = useMenuState();
@@ -29,7 +27,7 @@ export function Menu() {
     }, []);
 
     if (!state) return null;
-    const { isSignedIn, activity, pausedUntil, opensAtLogin, update } = state;
+    const { isSignedIn, activity, opensAtLogin, update } = state;
 
     return (
         // Scrolls on a screen too small for it.
@@ -50,7 +48,6 @@ export function Menu() {
                     </Section>
                 )}
                 <div className="flex flex-col gap-3 px-5 pt-3.5 pb-4">
-                    <Switch label="Mettre en pause pendant 1 heure" isOn={pausedUntil !== null} onChange={window.menu.pause} />
                     {opensAtLogin !== null && <Switch label="Ouvrir au démarrage de l’ordinateur" isOn={opensAtLogin} onChange={window.menu.openAtLogin} />}
                     <button type="button" onClick={() => window.menu.quit()} className="self-start text-[13px] text-foreground-muted hover:text-foreground">
                         Quitter StemHub
@@ -142,9 +139,6 @@ function LastVersion({ state }: { state: MenuState }) {
                 <span className="text-xs text-foreground-muted tabular-nums">{timeOf(lastSave.savedAt)}</span>
             </p>
             <Late state={state} />
-            <Button className="w-full" onClick={() => window.menu.writeMessage()}>
-                {lastSave.message === null ? `Ajouter un message à ${nameOf(lastSave)}` : `Modifier le message de ${nameOf(lastSave)}`}
-            </Button>
         </>
     );
 }

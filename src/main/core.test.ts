@@ -45,9 +45,8 @@ const onProjects = vi.fn();
 /** The versions of the branch without any. */
 const onStarted = vi.fn((): unknown[] => []);
 const onAutoSaved = vi.fn();
-const onDescribed = vi.fn();
 const open = () =>
-    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, onDescribed, sharedFolders: () => [join(root, "Desktop")] });
+    openCore({ session, isSetUp: () => isSetUp, apiUrl: "http://stemhub.test", appVersion: "1.0.0", appData: join(root, "app"), documents: join(root, "Documents"), home: root, applications: [], pluginRecord: join(root, "plugin.json"), importRetryMs: 5, onAutoSaved, sharedFolders: () => [join(root, "Desktop")] });
 
 beforeEach(async () => {
     isSetUp = true;
@@ -83,7 +82,7 @@ beforeEach(async () => {
 afterEach(async () => {
     await core.close();
     vi.unstubAllGlobals();
-    for (const mock of [requests, checks, onCreateBranch, onMe, onProjects, onAutoSaved, onDescribed]) mock.mockReset();
+    for (const mock of [requests, checks, onCreateBranch, onMe, onProjects, onAutoSaved]) mock.mockReset();
     rmSync(root, { recursive: true, force: true });
 });
 
@@ -126,7 +125,6 @@ describe("the app core", () => {
         const stopped = { account: ids.user, project_id: ids.project, branch_id: ids.branch, version_id: null, sha256: null, approved_outside: [], stopped: true };
         await core.workingCopies.set({ ...stopped, file: join(root, "Song.flp") });
         const restore = async (then: RestoreThen) => core.workingCopies.find((await core.restore({ projectId: ids.project, versionId: ids.version, parentFolder: join(root, "Restored"), then })).projectFile);
-        expect(await restore({ kind: "listen" })).toMatchObject({ branch_id: ids.branch, listen_only: true });
         const onBranch = await restore({ kind: "new_branch", name: "drop ideas" });
         expect(onBranch).toMatchObject({ branch_id: ids.newBranch, version_id: ids.version });
         expect(onBranch).not.toHaveProperty("stopped");
@@ -141,7 +139,7 @@ describe("the app core", () => {
         await expect(restore({ kind: "continue", branchId: ids.started })).rejects.toThrow("enregistrée sur cette variante entre-temps");
         await expect(restore({ kind: "continue", branchId: ids.newBranch })).rejects.toThrow("pas sur cette variante");
         await expect(restore({ kind: "new_branch", name: "MAIN" })).rejects.toThrow("Ce projet a déjà une variante qui s’appelle MAIN.");
-        expect(readdirSync(join(root, "Restored")).toSorted()).toEqual(["Song", "Song (2)", "Song (3)", "Song (4)", "Song (5)"]);
+        expect(readdirSync(join(root, "Restored")).toSorted()).toEqual(["Song", "Song (2)", "Song (3)", "Song (4)"]);
     });
 
     it("sends what waits as soon as the user signs in, and forgets a refused session", async () => {
@@ -221,7 +219,6 @@ describe("the app core", () => {
         await expect(core.setMessage(save.version.version_id, "mine")).rejects.toMatchObject({ kind: "other_account" });
         expect(core.queue.list()[0]?.save.version.message).toBe("808 slide");
         expect(requests).toHaveBeenCalledWith(`/versions/${ids.version}`);
-        expect(onDescribed.mock.calls).toEqual([[save.version.version_id, "808 slide"], [ids.version, "hi"]]);
     });
 
     it("makes a version of each save in the DAWs' folders, and in those of the projects it knows", async () => {

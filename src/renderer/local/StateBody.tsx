@@ -58,7 +58,7 @@ export function ActionButton({ button, act }: { button: CardButton; act: Act }) 
 
 type Confirmed = NonNullable<CardButton["confirm"]> & { action: ProjectAction };
 
-function Confirm({ asking: { title, text, button, cancel, action }, act, onClose }: { asking: Confirmed; act: Act; onClose: () => void }) {
+function Confirm({ asking: { title, text, button, cancel, isSafe = false, action }, act, onClose }: { asking: Confirmed; act: Act; onClose: () => void }) {
     const confirm = () => {
         onClose();
         void act(action);
@@ -71,7 +71,7 @@ function Confirm({ asking: { title, text, button, cancel, action }, act, onClose
             footer={
                 <>
                     <Button variant="ghost" onClick={onClose}>{cancel}</Button>
-                    <Button variant="danger" onClick={confirm}>{button}</Button>
+                    <Button variant={isSafe ? "primary" : "danger"} onClick={confirm}>{button}</Button>
                 </>
             }
         >

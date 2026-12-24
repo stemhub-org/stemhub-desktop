@@ -20,6 +20,8 @@ let account: string;
 let seen: SeenMark;
 let wanted: WantedFiles;
 const onSaved = vi.fn();
+const onSaving = vi.fn();
+const onNotSaved = vi.fn();
 
 const write = (path: string, content: string) => {
     const file = join(root, path);
@@ -33,7 +35,7 @@ const open = async (more: Partial<AutoSaveOptions> = {}) => {
     queue = await SaveQueue.open({ store: new SaveStore(join(root, "saves")), workingCopies: copies, documents: root, retryDelays: [1], ...users });
     seen = await SeenMark.open(join(root, "seen.json"));
     wanted = await WantedFiles.open(join(root, "wanted.json"));
-    auto = new AutoSave({ queue, workingCopies: copies, seen, wanted, isWatched: (file) => isInside(file, join(root, "Projects")), retryMs: 20, onSaved, ...users, ...more });
+    auto = new AutoSave({ queue, workingCopies: copies, seen, wanted, isWatched: (file) => isInside(file, join(root, "Projects")), retryMs: 20, onSaved, onSaving, onNotSaved, ...users, ...more });
 };
 const close = async () => {
     await auto.close();
@@ -73,7 +75,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
     await close();
-    onSaved.mockReset();
+    for (const mock of [onSaved, onSaving, onNotSaved]) mock.mockReset();
     rmSync(root, { recursive: true, force: true });
 });
 
@@ -108,6 +110,79 @@ describe("a project the app knows", () => {
         auto.wake();
         await settled();
         expect(history()).toEqual([["Night Drive", "main: 2"]]);
+    });
+});
+
+describe("a version announced before it is made", () => {
+    /** The DAW is saving. */
+    const announce = async (file: string, content: string) => {
+        writeFileSync(file, content);
+        await auto.announce(file, statSync(file).mtimeMs);
+        return onSaving.mock.lastCall?.[0].versionId as string;
+    };
+
+    it("is made with the id told", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        const versionId = await announce(file, "second");
+        expect(onSaving).toHaveBeenCalledExactlyOnceWith({ versionId, file, dawName: "FL Studio" });
+        expect(onSaved).toHaveBeenCalledOnce();
+        auto.saved(file, statSync(file).mtimeMs);
+        await settled();
+        expect(onSaved.mock.lastCall![0].save.version.version_id).toBe(versionId);
+        expect(onNotSaved).not.toHaveBeenCalled();
+    });
+
+    it("isn't for a file that didn't change, was saved long ago, or doesn't become a version at once", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        await auto.announce(file, Date.now());
+        writeFileSync(file, "second");
+        await auto.announce(file, Date.now() - 120_000);
+        await auto.announce(write("Projects/Unknown.flp", "new"), Date.now());
+        auto.pause(Date.now() + 60_000);
+        await auto.announce(file, Date.now());
+        auto.pause(null);
+        account = randomUUID();
+        await auto.announce(file, Date.now());
+        account = ME;
+        await copies.set({ ...copies.find(file)!, stopped: true });
+        await auto.announce(file, Date.now());
+        expect(onSaving).not.toHaveBeenCalled();
+    });
+
+    it("is taken back when there is nothing to save after all", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        const gone = await announce(file, "second");
+        auto.unsaved(file);
+        expect(onNotSaved).toHaveBeenLastCalledWith(gone, null);
+        const same = await announce(file, "second");
+        writeFileSync(file, "first");
+        auto.saved(file, Date.now());
+        await vi.waitFor(() => expect(onNotSaved).toHaveBeenLastCalledWith(same, null));
+        const paused = await announce(file, "third");
+        auto.pause(Date.now() + 60_000);
+        auto.saved(file, Date.now());
+        expect(onNotSaved).toHaveBeenLastCalledWith(paused, null);
+        expect(onNotSaved).toHaveBeenCalledTimes(3);
+        expect(onSaved).toHaveBeenCalledOnce();
+    });
+
+    it("tells why it couldn't be made", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        const versionId = await announce(file, "second");
+        account = randomUUID();
+        auto.saved(file, Date.now());
+        await vi.waitFor(() => expect(onNotSaved).toHaveBeenCalledExactlyOnceWith(versionId, expect.stringMatching(/un autre compte StemHub/)));
+    });
+
+    it("isn't told once the file was dealt with", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        writeFileSync(file, "second");
+        const announcing = auto.announce(file, Date.now());
+        auto.saved(file, Date.now());
+        await announcing;
+        await settled();
+        expect(onSaving).not.toHaveBeenCalled();
+        expect(onSaved).toHaveBeenCalledTimes(2);
     });
 });
 
@@ -486,6 +561,34 @@ describe("a project the user stopped", () => {
         const third = save("Projects/Third/Night Drive.flp", "first");
         await settled();
         expect(copies.find(third)?.stopped).toBeFalsy();
+    });
+});
+
+describe("a project the user took off the list", () => {
+    it("doesn't come back with a save that waited for the end of a pause", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        auto.pause(Date.now() + 60_000);
+        save("Projects/Night Drive.flp", "second");
+        await copies.remove(() => true);
+        auto.drop([file]);
+        auto.pause(null);
+        await settled();
+        expect(copies.list()).toEqual([]);
+        expect(server.createProject).not.toHaveBeenCalled();
+        expect(history()).toEqual([["Night Drive", "main: 1"]]);
+    });
+
+    it("doesn't come back when it is taken off while a save of it is being made", async () => {
+        const file = await known("Projects/Night Drive.flp");
+        const saving = vi.spyOn(queue, "save").mockImplementationOnce(async (asked) => {
+            await copies.remove(() => true);
+            return queue.save(asked);
+        });
+        save("Projects/Night Drive.flp", "second");
+        await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(2));
+        await settled();
+        expect(auto.list()).toEqual([]);
+        expect(copies.find(file)).toBeNull();
     });
 });
 
