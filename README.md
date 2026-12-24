@@ -23,6 +23,7 @@ The app opens on Local mode, or on the login page when you are signed out.
 | `npm run build` | Builds the app into `out/` |
 | `npm start` | Runs the built app |
 | `npm run package` | Builds the installer of this system into `dist/` ([Installers](#installers)) |
+| `npm run release:mac` | Builds the macOS installer of a version and adds it to its draft release |
 | `npm test` | Tests (Vitest); `npm run test:coverage` also checks that 80% of the code is covered |
 | `npm run typecheck` | TypeScript, this repository and the web app's files it imports |
 
@@ -95,16 +96,22 @@ The main process (`src/main/`) does the work, with or without a window open. The
 
 `npm run package` makes `StemHub-<version>.dmg` on macOS (Intel and Apple silicon) and `StemHub-Setup-<version>.exe` on Windows, as set in `electron-builder.config.ts`. Each system makes its own. It needs `STEMHUB_API_URL`, and refuses an address without https, except `http://localhost:…` to try an installer.
 
-The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A tag also prepares a release with both, as a draft. A pull request that changes how they are made tries the Windows one too, without keeping it. In the repository's settings (Secrets and variables > Actions):
+The [installers workflow](.github/workflows/installers.yml) makes them on GitHub. It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A version tag makes the Windows one and prepares a release with it, as a draft: GitHub rarely has a Mac free, so the macOS one comes from someone's Mac (below). Actions > installers > Run workflow tries both, if a Mac comes. A pull request that changes how they are made tries the Windows one, without keeping it. In the repository's settings (Secrets and variables > Actions):
 
 | Name | | |
 |------|---|---|
 | `STEMHUB_API_URL` | variable, required | The production API |
 | `STEMHUB_SITE_URL` | variable | The website, `https://stemhub.fr` if not set |
-| `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD` | secrets | The "Developer ID Application" certificate: the `.p12` file in base64, and its password |
+| `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD` | secrets | The "Developer ID Application" certificate: the `.p12` file in base64, and its password. For `npm run release:mac`, set them on the Mac as `CSC_LINK` and `CSC_KEY_PASSWORD` |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | secrets | The Apple account that has Apple check the app (notarization) |
 
-**A new version for everyone**: change `version` in `package.json`, push the tag, then publish the draft in Releases once you have tried it. The installed apps look there every 4 hours (`src/main/updates.ts`): they download it, then install it when they quit or when the user clicks "Restart to update". A Mac app without the certificate can't: it only offers to download it. To refuse the older versions, set `STEMHUB_MIN_APP_VERSION` on the backend.
+**A new version for everyone**:
+
+1. Change `version` in `package.json`, and once that is merged, push the tag: `v1.2.3` for `1.2.3`. The workflow prepares the draft.
+2. On a Mac, with the [GitHub CLI](https://cli.github.com) signed in: `git fetch --tags && git checkout v1.2.3 && git submodule update --init`, then `npm run release:mac`. It runs the checks, makes the `.dmg` with the same addresses as the Windows installer, and adds it to the draft. It refuses any other files than the tag's, and a release already published.
+3. Try both installers, then publish the draft in Releases. Not before step 2: the website and the installed Mac apps would find no `.dmg`.
+
+The installed apps look there every 4 hours (`src/main/updates.ts`): they download it, then install it when they quit or when the user clicks "Restart to update". A Mac app without the certificate can't: it only offers to download it. To refuse the older versions, set `STEMHUB_MIN_APP_VERSION` on the backend.
 
 - **macOS, without the certificate**: the app works, but macOS blocks it after a download. To open it: System Settings > Privacy & Security > "Open Anyway". After each new version, macOS also asks again for access to the folders, and for the Mac's password to read the saved session.
 - **Windows**: not signed for the beta. SmartScreen warns: "More info" > "Run anyway".
