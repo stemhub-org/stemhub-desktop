@@ -23,6 +23,7 @@ The app opens on Local mode, or on the login page when you are signed out.
 | `npm run build` | Builds the app into `out/` |
 | `npm start` | Runs the built app |
 | `npm run package` | Builds the installer of this system into `dist/` ([Installers](#installers)) |
+| `npm run release:mac` | Builds the macOS installer of a version and adds it to its draft release |
 | `npm test` | Tests (Vitest); `npm run test:coverage` also checks that 80% of the code is covered |
 | `npm run typecheck` | TypeScript, this repository and the web app's files it imports |
 
@@ -76,7 +77,7 @@ The main process (`src/main/`) does the work, with or without a window open. The
 - **`watch/`** notices the projects a DAW saves in its usual folders, those the user added and those of known projects, once they are completely written.
 - **`autosave/`** makes a version of each of these saves. A file the app doesn't know goes on with a project when that is sure: an exact copy, or the DAW's next "Save new version" name (`match.ts`). When it only looks like one, the user is asked. Anything else becomes a new project in the DAWs' usual folders, and is left alone elsewhere.
 - **`saveBox/`** is the box in the corner of the screen after each of these saves, to add a message to the version. It has its own window, which leaves the keyboard to the DAW until it is clicked, its own page (`src/renderer/saveBox/`) and its own preload, without the session. A message can be given before, while or after the version is sent.
-- **`menu/`** is the icon in the menu bar or the notification area, and its menu (`src/renderer/menu/`): what auto-save does, the last version, what the others did lately (`teamActivity.ts`), a pause of one hour, and opening with the computer (only once installed). During a pause no version is made; each file saved meanwhile gets one at the end. The icon's pictures are in `resources/`, drawn from the website's `icon.svg`.
+- **`menu/`** is the icon in the menu bar or the notification area, and its menu (`src/renderer/menu/`): what auto-save does, the last version, what the others did lately (`teamActivity.ts`), a pause of one hour, and opening with the computer (only once installed). During a pause no version is made; each file saved meanwhile gets one at the end. The icon's pictures are in `resources/`, drawn from `build/logo.svg`; macOS gets the mark alone, which it colours itself.
 - **`panelWindow.ts`** is the small window over everything that the corner box and the menu share.
 - **`projects/`** is what Local's pages show (`src/renderer/local/`): on the home, one card per project of this computer, with one state. `projectCards.ts` decides it from what this computer knows and from the last answer of the server (`serverView.ts`), so the home also works offline. `localProjects.ts` does what the cards' buttons ask, and only on files and projects the app already knows. `watchedFolders.ts` keeps the folders the user added to the DAWs' usual ones, and the usual ones left out. A project the user stopped stays in `workingCopies.ts`, marked: its saves make no version until it is started again.
 - **A project's page** (`src/renderer/local/project/`, `/local/projects/:id`) puts together two sources: its history, asked like the website does and drawn with the website's components, and what this computer has (its files, the versions not sent yet, the messages just changed), from `projects/`. `lanes.ts` merges them. "Open" opens the file that holds the version shown; without one, the version has to be restored.
@@ -95,21 +96,27 @@ The main process (`src/main/`) does the work, with or without a window open. The
 
 `npm run package` makes `StemHub-<version>.dmg` on macOS (Intel and Apple silicon) and `StemHub-Setup-<version>.exe` on Windows, as set in `electron-builder.config.ts`. Each system makes its own. It needs `STEMHUB_API_URL`, and refuses an address without https, except `http://localhost:…` to try an installer.
 
-The [installers workflow](.github/workflows/installers.yml) makes both on GitHub: Actions > installers > Run workflow, or push a tag such as `v0.1.0` (set the same `version` in `package.json`). It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A tag also prepares a release with both, as a draft. A pull request that changes how they are made tries the Windows one too, without keeping it. In the repository's settings (Secrets and variables > Actions):
+The [installers workflow](.github/workflows/installers.yml) makes them on GitHub. It installs each one, opens it and checks its links (`scripts/tryInstaller.ts`), then keeps it as an artifact of the run. A version tag makes the Windows one and prepares a release with it, as a draft: GitHub rarely has a Mac free, so the macOS one comes from someone's Mac (below). Actions > installers > Run workflow tries both, if a Mac comes. A pull request that changes how they are made tries the Windows one, without keeping it. In the repository's settings (Secrets and variables > Actions):
 
 | Name | | |
 |------|---|---|
 | `STEMHUB_API_URL` | variable, required | The production API |
 | `STEMHUB_SITE_URL` | variable | The website, `https://stemhub.fr` if not set |
-| `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD` | secrets | The "Developer ID Application" certificate: the `.p12` file in base64, and its password |
+| `MAC_CERTIFICATE`, `MAC_CERTIFICATE_PASSWORD` | secrets | The "Developer ID Application" certificate: the `.p12` file in base64, and its password. For `npm run release:mac`, set them on the Mac as `CSC_LINK` and `CSC_KEY_PASSWORD` |
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | secrets | The Apple account that has Apple check the app (notarization) |
 
-**A new version for everyone**: change `version` in `package.json`, push the tag, then publish the draft in Releases once you have tried it. The installed apps look there every 4 hours (`src/main/updates.ts`): they download it, then install it when they quit or when the user clicks "Restart to update". A Mac app without the certificate can't: it only offers to download it. To refuse the older versions, set `STEMHUB_MIN_APP_VERSION` on the backend.
+**A new version for everyone**:
+
+1. Change `version` in `package.json`, and once that is merged, push the tag: `v1.2.3` for `1.2.3`. The workflow prepares the draft.
+2. On a Mac, with the [GitHub CLI](https://cli.github.com) signed in: `git fetch --tags && git checkout v1.2.3 && git submodule update --init`, then `npm run release:mac`. It runs the checks, makes the `.dmg` with the same addresses as the Windows installer, and adds it to the draft. It refuses any other files than the tag's, and a release already published.
+3. Try both installers, then publish the draft in Releases. Not before step 2: the website and the installed Mac apps would find no `.dmg`.
+
+The installed apps look there every 4 hours (`src/main/updates.ts`): they download it, then install it when they quit or when the user clicks "Restart to update". A Mac app without the certificate can't: it only offers to download it. To refuse the older versions, set `STEMHUB_MIN_APP_VERSION` on the backend.
 
 - **macOS, without the certificate**: the app works, but macOS blocks it after a download. To open it: System Settings > Privacy & Security > "Open Anyway". After each new version, macOS also asks again for access to the folders, and for the Mac's password to read the saved session.
 - **Windows**: not signed for the beta. SmartScreen warns: "More info" > "Run anyway".
 - **`src/shared/appId.ts`** says who the app is for both systems. Changing it makes another app, without the first one's permissions.
-- **Icons**: `build/icon-mac.png` and `build/icon-win.png` are `stemhub/frontend/app/icon.svg` at 1024 pixels, with the margin macOS wants on the first.
+- **Icons**: `build/logo.svg` is the website's logo (`stemhub/frontend/app/icon.svg`) in white on black. `build/icon-mac.png` and `build/icon-win.png` are the same at 1024 pixels, with the margin macOS wants on the first. When it changes, draw these two and those of `resources/` again.
 
 ## Test with FL Studio on Windows
 

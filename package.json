@@ -1,6 +1,6 @@
 {
   "name": "stemhub-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "StemHub desktop app: the signed-in pages of the web app, in Electron.",
   "author": "StemHub",
@@ -14,6 +14,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "package": "electron-vite build --mode release && electron-builder --config electron-builder.config.ts --publish never",
+    "release:mac": "node scripts/addMacInstaller.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
