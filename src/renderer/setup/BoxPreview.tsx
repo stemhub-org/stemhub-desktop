@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { StatusLed } from "@/components/ui/StatusLed";
 import { cn } from "@/lib/utils";
 import type { AfterSave } from "../../shared/settings";
 
@@ -6,24 +7,23 @@ import type { AfterSave } from "../../shared/settings";
 export function BoxPreview({ afterSave, dawName }: { afterSave: AfterSave; dawName: string }) {
     const isAsking = afterSave === "ask";
     return (
-        <div aria-hidden="true" data-testid="preview" className="flex min-h-40 items-end justify-end bg-well p-4 shadow-[inset_0_2px_0_var(--well-edge),inset_0_0_0_1px_var(--line)]">
+        <div aria-hidden="true" data-testid="preview" className="flex min-h-[172px] items-end justify-end rounded-[13px] bg-background-secondary p-3">
             {afterSave === "nothing" ? (
-                <p className="m-auto caps-label text-foreground-muted">Nothing shows</p>
+                <p className="m-auto text-[13px] text-foreground-muted">Rien ne s’affiche</p>
             ) : (
-                <div className="flex w-90 max-w-full flex-col gap-2.5 border-[1.5px] border-foreground bg-background px-4 py-3.5 shadow-[5px_5px_0_var(--panel-shadow)]">
-                    <div className="flex items-center gap-2 text-[13px] font-bold">
-                        <span className="lime-marker size-2" />
-                        <span className="flex-1">Saved as v17 · Night Drive</span>
-                        <X size={16} className="text-foreground-muted" />
+                <div className="floating flex w-90 max-w-full flex-col gap-2.5 px-[17px] py-3.5">
+                    <div className="flex items-center gap-2">
+                        <StatusLed status="active" label="Enregistré : v17 · Night Drive" className="flex-1" />
+                        <X size={16} />
                     </div>
-                    <div className={cn("flex h-11 items-center border-[1.5px] px-3.5 text-sm text-foreground-muted", isAsking ? "border-foreground dark:border-accent" : "border-line")}>
+                    <div className={cn("flex h-11 items-center rounded-[10px] border bg-background px-3.5 text-sm text-foreground-muted", isAsking ? "border-foreground" : "border-line")}>
                         {isAsking && <span className="mr-0.5 h-4.5 w-px bg-foreground" />}
-                        Add a message (optional)
+                        Ajoute un message (facultatif)
                     </div>
-                    <p className="text-xs text-foreground-muted">{isAsking ? "Type right away. Enter adds it." : `Click to type. ${dawName} keeps the keyboard.`}</p>
+                    <p className="text-xs text-foreground-muted">{isAsking ? "Écris tout de suite. Entrée l’ajoute." : `Clique pour écrire. ${dawName} garde le clavier.`}</p>
                     {!isAsking && (
-                        <div className="h-0.5 bg-background-tertiary">
-                            <div className="h-full w-3/5 lime-marker" />
+                        <div className="h-[3px] overflow-hidden rounded-full bg-background-tertiary">
+                            <div className="h-full w-3/5 rounded-full bg-(--focus)" />
                         </div>
                     )}
                 </div>

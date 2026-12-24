@@ -1,6 +1,7 @@
+import { FileMusic } from "lucide-react";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { LoadingSteps } from "@/components/ui/LoadingSteps";
-import { cn } from "@/lib/utils";
+import { plural } from "@/lib/format";
 import { MAX_FOUND, type FoundFile } from "../../shared/projects";
 import { isPickable } from "./pickedFiles";
 
@@ -11,40 +12,42 @@ interface Props {
 }
 
 const WHAT: Record<FoundFile["kind"], (projectName: string | null) => string> = {
-    known: () => "Already on StemHub",
-    alike: (projectName) => `Looks like your project "${projectName}"`,
-    new: () => "New project",
+    known: () => "Déjà sur StemHub",
+    alike: (projectName) => `Ressemble à ton projet « ${projectName} »`,
+    new: () => "Nouveau projet",
 };
 
-const titleOf = (count: number) => (count >= MAX_FOUND ? `The last ${MAX_FOUND} project files saved` : count === 1 ? "1 project file found" : `${count} project files found`);
+const titleOf = (count: number) => (count >= MAX_FOUND ? `Les ${MAX_FOUND} derniers fichiers projet sauvegardés` : plural(count, "fichier projet trouvé", "fichiers projet trouvés"));
 
 /** The project files already in the folders, to send now or not. */
 export function FoundFiles({ found, picked, onTick }: Props) {
-    if (found === null) return <LoadingSteps label="Looking for your project files" />;
-    if (found.length === 0) return <p className="text-sm text-foreground-muted">No project file in these folders yet. The next one you save there gets its first version.</p>;
+    if (found === null) return <LoadingSteps label="Recherche de tes fichiers projet" />;
+    if (found.length === 0) return <p className="text-sm text-foreground-muted">Pas encore de fichier projet dans ces dossiers. Le prochain que tu y sauvegardes aura sa première version.</p>;
     const pickable = found.filter(isPickable).map(({ file }) => file);
     const isEach = picked.size === pickable.length;
     return (
-        <section aria-labelledby="files-found" className="flex flex-col gap-2">
+        <section aria-labelledby="files-found" className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-4">
                 <h2 id="files-found" className="caps-label text-foreground-muted">{titleOf(found.length)}</h2>
                 {pickable.length > 1 && (
-                    <button type="button" onClick={() => onTick(pickable, !isEach)} className="relative caps-label text-foreground-muted underline underline-offset-4 focus-corners hover:text-foreground">
-                        {isEach ? "Untick all" : "Tick all"}
+                    <button type="button" onClick={() => onTick(pickable, !isEach)} className="text-[13px] text-foreground-muted underline underline-offset-4 hover:text-foreground">
+                        {isEach ? "Tout décocher" : "Tout cocher"}
                     </button>
                 )}
             </div>
-            <ul className="max-h-72 overflow-y-auto">
+            <ul className="card max-h-80 divide-y divide-line overflow-y-auto">
                 {found.map(({ file, name, kind, projectName }) => (
-                    <li key={file} title={file} className="flex items-center gap-3.5 px-3 py-2.5 odd:bg-background-secondary">
-                        <span aria-hidden="true" className={cn("size-2 shrink-0", kind === "new" ? "bg-slate" : "lime-marker")} />
-                        <span className="min-w-0 flex-1 truncate text-sm font-bold">{name}</span>
-                        <span className="max-w-60 shrink truncate text-xs text-foreground-muted">{WHAT[kind](projectName)}</span>
-                        {kind !== "known" && <Checkbox checked={picked.has(file)} onChange={(event) => onTick([file], event.target.checked)} aria-label={`Upload ${name} to StemHub`} label="Upload" className="shrink-0 text-xs text-foreground!" />}
+                    <li key={file} title={file} className="flex items-center gap-4 px-[17px] py-2">
+                        <FileMusic size={16} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
+                        <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate text-sm leading-snug font-[550]">{name}</span>
+                            <span className="truncate text-xs leading-normal text-foreground-muted">{WHAT[kind](projectName)}</span>
+                        </span>
+                        {kind !== "known" && <Checkbox checked={picked.has(file)} onChange={(event) => onTick([file], event.target.checked)} aria-label={`Envoyer ${name} sur StemHub`} label="Envoyer sur StemHub" className="shrink-0" />}
                     </li>
                 ))}
             </ul>
-            {pickable.length > 0 && <p className="text-xs text-foreground-muted">Those you don&apos;t tick stay on this computer until the next time you save them.</p>}
+            {pickable.length > 0 && <p className="text-xs text-foreground-muted">Ceux que tu ne coches pas restent sur cet ordinateur jusqu’à ta prochaine sauvegarde.</p>}
         </section>
     );
 }

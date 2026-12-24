@@ -50,56 +50,56 @@ describe("the menu's page", () => {
     it("shows the last version, and lets its message be written", async () => {
         await open();
         expect(bridge.resize).toHaveBeenCalled();
-        expect(screen.getByText("Auto-save on")).toBeTruthy();
-        expect(screen.getByText("Last save in Some DAW")).toBeTruthy();
-        expect(screen.getByText("v16 saved automatically")).toBeTruthy();
+        expect(screen.getByText("Auto activé")).toBeTruthy();
+        expect(screen.getByText("Dernière sauvegarde dans Some DAW")).toBeTruthy();
+        expect(screen.getByText("v16 enregistrée automatiquement")).toBeTruthy();
         expect(screen.getByText("16:42")).toBeTruthy();
-        click("Add a message to v16");
+        click("Ajouter un message à v16");
         expect(bridge.writeMessage).toHaveBeenCalledOnce();
         act(() => change({ ...STATE, lastSave: { ...V16, number: null, message: "808", isSent: false } }));
-        expect(screen.getByText("Saved on this computer")).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Change the message of this version" })).toBeTruthy();
+        expect(screen.getByText("Version enregistrée sur cet ordinateur")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Modifier le message de cette version" })).toBeTruthy();
     });
 
     it("tells what is late, and why", async () => {
         await open({ lastSave: null, waiting: { count: 1, problem: "Can't reach StemHub." }, notSaved: [{ fileName: "Song", problem: "Can't be read." }] });
-        expect(screen.getByText(/Save a project in your DAW/)).toBeTruthy();
-        expect(screen.getByText("1 version waiting to be sent. Can't reach StemHub.")).toBeTruthy();
-        expect(screen.getByText("Song isn't saved yet. Can't be read.")).toBeTruthy();
+        expect(screen.getByText(/Sauvegarde un projet dans ton logiciel/)).toBeTruthy();
+        expect(screen.getByText("1 version en attente d’envoi. Can't reach StemHub.")).toBeTruthy();
+        expect(screen.getByText("Song n’a pas encore de version. Can't be read.")).toBeTruthy();
         act(() => change({ ...STATE, waiting: { count: 3, problem: null }, refused: { count: 1, problem: "Too big." } }));
-        expect(screen.getByText(/3 versions waiting/)).toBeTruthy();
-        expect(screen.getByText("1 version not sent, kept on this computer. Too big.")).toBeTruthy();
+        expect(screen.getByText(/3 versions en attente/)).toBeTruthy();
+        expect(screen.getByText("1 version non envoyée, gardée sur cet ordinateur. Too big.")).toBeTruthy();
         act(() => change({ ...STATE, refused: { count: 2, problem: null } }));
-        expect(screen.getByText(/2 versions not sent.*outside the project/)).toBeTruthy();
+        expect(screen.getByText(/2 versions non envoyées.*en dehors du dossier/)).toBeTruthy();
     });
 
     it("pauses, and says until when", async () => {
         await open();
-        click(/Pause auto-save/, "checkbox");
+        click(/Mettre en pause/, "switch");
         expect(bridge.pause).toHaveBeenLastCalledWith(true);
         act(() => change({ ...STATE, pausedUntil: PAUSE_END }));
-        expect(screen.getByText("Paused until 17:42")).toBeTruthy();
-        expect(screen.getByRole("checkbox", { name: /Pause/ }).getAttribute("aria-checked")).toBe("true");
-        click(/Pause auto-save/, "checkbox");
+        expect(screen.getByText("En pause jusqu’à 17:42")).toBeTruthy();
+        expect(screen.getByRole("switch", { name: /pause/ }).getAttribute("aria-checked")).toBe("true");
+        click(/Mettre en pause/, "switch");
         expect(bridge.pause).toHaveBeenLastCalledWith(false);
     });
 
     it("opens with the computer, where that can be chosen", async () => {
         await open();
-        click(/computer starts/, "checkbox");
+        click(/démarrage/, "switch");
         expect(bridge.openAtLogin).toHaveBeenCalledExactlyOnceWith(true);
         act(() => change({ ...STATE, opensAtLogin: null }));
-        expect(screen.queryByRole("checkbox", { name: /computer starts/ })).toBeNull();
+        expect(screen.queryByRole("switch", { name: /démarrage/ })).toBeNull();
     });
 
     it("leads to the app, its settings, and what the others did", async () => {
         await open({ activity: [ITEM] });
-        click("Open StemHub");
-        click("Settings");
-        expect(screen.getByText("Late Night · just now")).toBeTruthy();
-        click(/maya saved a version on Original Mix/);
+        click("Ouvrir StemHub");
+        click("Réglages");
+        expect(screen.getByText("Late Night · à l’instant")).toBeTruthy();
+        click(/maya a enregistré/);
         expect(bridge.open.mock.calls).toEqual([[{ page: "home" }], [{ page: "settings" }], [{ page: "project", projectId: "late" }]]);
-        click("Quit StemHub");
+        click("Quitter StemHub");
         expect(bridge.quit).toHaveBeenCalledOnce();
         fireEvent.keyDown(window, { key: "a" });
         expect(bridge.close).not.toHaveBeenCalled();
@@ -109,26 +109,26 @@ describe("the menu's page", () => {
 
     it("restores a version someone saved", async () => {
         await open({ activity: [ITEM] });
-        expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /^Restaurer/ })).toBeNull();
         act(() => change({ ...STATE, activity: [{ ...ITEM, item: { ...ITEM.item, version: { id: "v4", message: null } } }] as never }));
-        click("Restore the version maya saved in Late Night");
+        click("Restaurer la version enregistrée par maya dans Late Night");
         expect(bridge.open).toHaveBeenCalledExactlyOnceWith({ page: "restore", projectId: "late", versionId: "v4" });
     });
 
     it("asks to sign in, and shows nothing of anyone", async () => {
         await open({ isSignedIn: false, activity: [ITEM] });
-        expect(screen.getByText("Signed out")).toBeTruthy();
-        expect(screen.queryByText("Activity")).toBeNull();
+        expect(screen.getByText("Connexion requise")).toBeTruthy();
+        expect(screen.queryByText("Activité")).toBeNull();
         expect(screen.queryByText("Night Drive")).toBeNull();
-        click("Sign in");
+        click("Se connecter");
         expect(bridge.open).toHaveBeenCalledExactlyOnceWith({ page: "home" });
     });
 });
 
 it("offers the app's new version", async () => {
     await open({ update: { version: "2.0.0", isReady: true } });
-    fireEvent.click(screen.getByRole("button", { name: "Restart to update to 2.0.0" }));
+    fireEvent.click(screen.getByRole("button", { name: "Redémarrer pour installer 2.0.0" }));
     expect(bridge.installUpdate).toHaveBeenCalledOnce();
     act(() => change({ ...STATE, update: { version: "2.0.0", isReady: false } }));
-    expect(screen.getByRole("button", { name: "Download StemHub 2.0.0" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Télécharger StemHub 2.0.0" })).toBeTruthy();
 });

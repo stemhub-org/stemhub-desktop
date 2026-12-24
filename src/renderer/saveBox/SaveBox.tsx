@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type Keyb
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { StatusLed } from "@/components/ui/StatusLed";
+import { branchDisplayName } from "@/lib/branchName";
 import { cn } from "@/lib/utils";
 import { MAX_MESSAGE_LENGTH } from "../../shared/saveBox";
 import { useReportedHeight } from "../useReportedHeight";
@@ -12,7 +14,8 @@ import { useSavedVersion } from "./useSavedVersion";
 const ADDED_MS = 2_000;
 const FADE_MS = 200;
 
-const numbered = (text: string, link: string, number: number | null) => (number === null ? text : `${text} ${link} v${number}`);
+/** "Message ajouté", then the version's number once it is known. */
+const numbered = (text: string, link: string, number: number | null) => (number === null ? text : `${text}${link}v${number}`);
 
 export function SaveBox() {
     const latest = useSavedVersion();
@@ -23,7 +26,8 @@ export function SaveBox() {
     const [isLeaving, setIsLeaving] = useState(false);
     const [draft, setDraft] = useState("");
     const [isFocused, setIsFocused] = useState(false);
-    const [isRemoved, setIsRemoved] = useState(false);
+    /** The message just added; empty when it was removed. */
+    const [added, setAdded] = useState("");
     const [error, setError] = useState<string | null>(null);
     const box = useReportedHeight(version !== null, (height) => window.saveBox.resize(height));
     const field = useRef<HTMLInputElement>(null);
@@ -76,10 +80,10 @@ export function SaveBox() {
         setError(null);
         const problem = await window.saveBox.addMessage(version.versionId, message);
         if (problem !== null) {
-            setError(`${numbered("Not added", "to", version.number)}. ${problem}`);
+            setError(`${numbered("Message pas ajouté", " à ", version.number)}. ${problem}`);
             return setStep("waiting");
         }
-        setIsRemoved(message === "");
+        setAdded(message);
         setDraft("");
         setIsFocused(false);
         setStep("added");
@@ -96,40 +100,40 @@ export function SaveBox() {
     const isWriting = isFocused || draft !== "";
 
     return (
-        <div ref={box} className={cn("save-box pr-[5px] pb-[5px]", isLeaving && "opacity-0")}>
+        <div ref={box} className={cn("save-box p-4", isLeaving && "opacity-0")}>
             <form
                 onSubmit={(event) => void add(event)}
                 onKeyDown={onKeyDown}
                 onFocus={() => setIsFocused(true)}
                 onBlur={onBlur}
                 onClick={onClick}
-                className="flex flex-col gap-2.5 border-[1.5px] border-foreground bg-background px-4 py-3.5 text-foreground shadow-[5px_5px_0_var(--panel-shadow)]"
+                className="floating flex flex-col gap-2.5 px-[17px] py-3.5 text-foreground"
             >
                 <div className="flex items-center gap-2">
-                    <span aria-hidden="true" className="lime-marker size-2 shrink-0" />
-                    <p className="min-w-0 flex-1 truncate text-[13px] leading-normal font-bold" title={version.projectName}>
-                        {numbered("Saved", "as", version.number)} · {version.projectName}
+                    <p className="flex min-w-0 flex-1" title={version.projectName}>
+                        <StatusLed status="active" label={`${numbered("Enregistré", " : ", version.number)} · ${version.projectName}`} />
                     </p>
                     <button
                         type="button"
-                        aria-label="Close"
+                        aria-label="Fermer"
                         onClick={() => setIsLeaving(true)}
-                        className="relative flex size-6 shrink-0 items-center justify-center text-foreground-muted focus-corners hover:text-foreground"
+                        className="-mr-1 flex size-6 shrink-0 items-center justify-center rounded-full! hover:bg-foreground/5"
                     >
-                        <X size={16} strokeWidth={2.25} aria-hidden="true" />
+                        <X size={16} aria-hidden="true" />
                     </button>
                 </div>
                 {version.ownBranch !== null && (
                     <p className="text-xs text-foreground-muted">
-                        {version.ownBranch.from === null ? "Its branch was deleted" : `${version.ownBranch.from} has later versions`}, so this one is on a new branch: <span className="text-foreground">{version.ownBranch.name}</span>
+                        {version.ownBranch.from === null ? "Sa variante a été supprimée" : `« ${branchDisplayName(version.ownBranch.from)} » a des versions plus récentes`} : celle-ci est sur une nouvelle variante, <span className="text-foreground">{version.ownBranch.name}</span>
                     </p>
                 )}
                 {step === "added" ? (
-                    <div role="status" className="flex items-center gap-3">
-                        <span className="flex size-8 shrink-0 items-center justify-center bg-lime text-ink">
-                            <Check size={18} strokeWidth={2.5} aria-hidden="true" />
-                        </span>
-                        <p className="text-[13px] leading-normal font-bold">{isRemoved ? numbered("Message removed", "from", version.number) : numbered("Message added", "to", version.number)}</p>
+                    <div className="flex items-start gap-2.5">
+                        <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+                        <div className="min-w-0">
+                            <p role="status" className="text-sm font-[550]">{added === "" ? numbered("Message retiré", " de ", version.number) : numbered("Message ajouté", " à ", version.number)}</p>
+                            {added !== "" && <p className="truncate text-xs text-foreground-muted">{added}</p>}
+                        </div>
                     </div>
                 ) : (
                     <div className="flex items-center gap-2">
@@ -137,17 +141,17 @@ export function SaveBox() {
                             ref={field}
                             aria-label="Message"
                             aria-describedby={error === null ? undefined : "save-box-error"}
-                            placeholder="Add a message (optional)"
+                            placeholder="Ajoute un message (facultatif)"
                             value={draft}
                             maxLength={MAX_MESSAGE_LENGTH}
                             readOnly={step === "sending"}
                             invalid={error !== null}
                             onChange={(event) => setDraft(event.target.value)}
-                            className="min-w-0 flex-1 focus:border-accent!"
+                            className="min-w-0 flex-1"
                         />
                         {isWriting && (
                             <Button type="submit" loading={step === "sending"}>
-                                Add <span aria-hidden="true" className="opacity-60">↵</span>
+                                Ajouter <span aria-hidden="true" className="opacity-60">↵</span>
                             </Button>
                         )}
                     </div>
@@ -157,11 +161,16 @@ export function SaveBox() {
                         {error}
                     </p>
                 )}
-                {step === "waiting" && !isWriting && version.keptBy !== undefined && <p className="text-xs text-foreground-muted">Click to type. {version.keptBy} keeps the keyboard.</p>}
                 {step === "waiting" && !isWriting && (
-                    <div aria-hidden="true" className="h-0.5 bg-background-tertiary">
-                        <div key={news} data-testid="time" onAnimationEnd={() => setIsLeaving(true)} className="save-box-time h-full lime-marker" />
-                    </div>
+                    <>
+                        <div className="flex items-center justify-between gap-3 text-xs text-foreground-muted">
+                            <p>{version.keptBy !== undefined && `Clique pour écrire. ${version.keptBy} garde le clavier.`}</p>
+                            <span key={news} aria-hidden="true" className="save-box-seconds font-mono" />
+                        </div>
+                        <div aria-hidden="true" className="h-[3px] overflow-hidden rounded-full bg-background-tertiary">
+                            <div key={news} data-testid="time" onAnimationEnd={() => setIsLeaving(true)} className="save-box-time h-full rounded-full bg-(--focus)" />
+                        </div>
+                    </>
                 )}
             </form>
         </div>
