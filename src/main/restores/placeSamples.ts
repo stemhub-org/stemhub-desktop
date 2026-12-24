@@ -106,10 +106,22 @@ export class NewSamples {
         for (const { asset, path, isNew } of samples) {
             if (!isNew) continue;
             const file = placeIn(this.folder, path);
-            const made = await mkdir(dirname(file), { recursive: true });
-            if (made !== undefined) this.folders = [...this.folders, ...foldersBetween(made, dirname(file))];
+            await this.make(dirname(file));
             await moveNew(placeIn(from, asset.path), file);
             this.files = [...this.files, file];
+        }
+    }
+
+    /** Remembers the folders it makes, those above first. */
+    private async make(folder: string): Promise<void> {
+        if (folder === this.folder || (await exists(folder))) return;
+        await this.make(dirname(folder));
+        try {
+            await mkdir(folder);
+            this.folders = [...this.folders, folder];
+        } catch (error) {
+            // Made meanwhile: it isn't ours.
+            if (codeOf(error) !== "EEXIST") throw error;
         }
     }
 
@@ -119,11 +131,6 @@ export class NewSamples {
         // The deepest first. One the user put something in stays.
         for (const folder of this.folders.toReversed()) await rmdir(folder).catch(() => undefined);
     }
-}
-
-/** From the first folder made to the last, both included. */
-function foldersBetween(first: string, last: string): readonly string[] {
-    return last === first || !isInside(last, first) ? [first] : [...foldersBetween(first, dirname(last)), last];
 }
 
 /** Never replaces a file that appeared meanwhile. */
