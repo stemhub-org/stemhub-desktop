@@ -180,6 +180,46 @@ describe("the corner box's page", () => {
         expect(close).toHaveBeenCalledExactlyOnceWith("b");
     });
 
+    it("is there while the version is being made, and only counts its time after", async () => {
+        const saving = { ...V16, number: null, isSaving: true };
+        await open(saving);
+        expect(screen.getByText("Enregistrement… · Night Drive")).toBeTruthy();
+        const box = () => screen.getByTestId("time").closest(".save-box")!;
+        expect(box().classList).toContain("save-box-held");
+        act(() => show(V16));
+        expect(screen.getByText("Enregistré : v16 · Night Drive")).toBeTruthy();
+        expect(box().classList).not.toContain("save-box-held");
+    });
+
+    it("keeps what is being written when the version gets there, or adds it then", async () => {
+        const adding = Promise.withResolvers<string | null>();
+        addMessage.mockReturnValueOnce(adding.promise);
+        await open({ ...V16, number: null, isSaving: true });
+        write("808 slide");
+        await submit();
+        expect(screen.getByText("Enregistrement… · Night Drive")).toBeTruthy();
+        act(() => show(V16));
+        await act(async () => adding.resolve(null));
+        expect(screen.getByRole("status").textContent).toBe("Message ajouté à v16");
+        act(() => show({ ...V16, versionId: "b", number: null, isSaving: true }));
+        write("snare");
+        act(() => show({ ...V16, versionId: "b", number: 17 }));
+        expect(field().value).toBe("snare");
+        expect(document.activeElement).toBe(field());
+    });
+
+    it("tells why there is no version, and keeps the text", async () => {
+        await open({ ...V16, isSaving: true });
+        act(() => show({ ...V16, isSaving: false, problem: "Fichier illisible." }));
+        expect(screen.getByText("Pas enregistré · Night Drive")).toBeTruthy();
+        expect(screen.getByRole("alert").textContent).toBe("Fichier illisible.");
+        expect(screen.queryByRole("textbox")).toBeNull();
+        act(() => show({ ...V16, versionId: "b", isSaving: true }));
+        write("808 slide");
+        act(() => show({ ...V16, versionId: "b", problem: "Fichier illisible." }));
+        expect(field().value).toBe("808 slide");
+    });
+
     it("says the first time that the DAW keeps the keyboard", async () => {
         await open({ ...V16, keptBy: "Some DAW" });
         expect(screen.getByText("Clique pour écrire. Some DAW garde le clavier.")).toBeTruthy();

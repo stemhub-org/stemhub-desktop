@@ -1,11 +1,13 @@
 // Makes a version of each save the DAW does. A file the app doesn't know is
 // matched with its project first; when that isn't sure, it waits for the user.
+import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ApiClient } from "../api/client";
 import { ApiError, signedOutError } from "../api/errors";
 import type { Project } from "../api/schemas";
+import { dawFor } from "../daws";
 import { codeOf, DATE_PRECISION_MS, sha256OfFile } from "../files/disk";
 import { driveName, driveOf } from "../files/drives";
 import { pathKey } from "../files/manifest";
@@ -19,6 +21,8 @@ const RETRY_MS = 60_000;
 /** The app is only told of a save once it is written: the mark stays behind. */
 const SEEN_MARGIN_MS = 2 * 60_000;
 const QUIT_WAIT_MS = 2_000;
+/** A file saved before that isn't what the user is doing: its version isn't announced. */
+const ANNOUNCED_MS = 60_000;
 
 export interface AutoSaveOptions {
     queue: Pick<SaveQueue, "save">;
@@ -36,6 +40,17 @@ export interface AutoSaveOptions {
     retryMs?: number;
     onChange?: () => void;
     onSaved?: (saved: AutoSaved) => void;
+    /** A version is about to be made. `onSaved` or `onNotSaved` follows, with the same id. */
+    onSaving?: (saving: SavingVersion) => void;
+    /** `problem` says why, or null: there was nothing to save. */
+    onNotSaved?: (versionId: string, problem: string | null) => void;
+}
+
+/** A version announced before it is made. */
+export interface SavingVersion {
+    versionId: string;
+    file: string;
+    dawName: string;
 }
 
 export interface AutoSaved extends Prepared {
@@ -86,6 +101,8 @@ export class AutoSave {
     private readonly items = new Map<string, Item>();
     /** The saves being copied. */
     private readonly saving = new Set<Promise<void>>();
+    /** The ids of the versions announced for the files still being written, by file. */
+    private readonly announced = new Map<string, string>();
     private readonly startedAt = Date.now();
     private matching: Promise<void> | null = null;
     private isClosed = false;
@@ -109,8 +126,34 @@ export class AutoSave {
         return askedFor !== account || this.options.wanted.isOthers(file, account);
     }
 
+    /** The DAW is saving this file, and may not be done: only announces its version. `saved` or `unsaved` follows.
+     * Only for a file the app knows: what becomes of another isn't sure yet. */
+    async announce(file: string, savedAt: number): Promise<void> {
+        const daw = dawFor(file);
+        if (daw === null || Date.now() - savedAt > ANNOUNCED_MS || !this.isToBeSaved(file)) return;
+        const versionId = randomUUID();
+        this.announced.set(pathKey(file), versionId);
+        const sha256 = await sha256OfFile(file).catch(() => null);
+        // Dealt with meanwhile.
+        if (this.announced.get(pathKey(file)) !== versionId) return;
+        // Opened or copied, but not changed.
+        if (sha256 === null || !this.isToBeSaved(file) || this.options.workingCopies.find(file)?.sha256 === sha256) return void this.announced.delete(pathKey(file));
+        this.tell(file, () => this.options.onSaving?.({ versionId, file, dawName: daw.name }));
+    }
+
+    /** After `announce`: the DAW didn't save it after all. */
+    unsaved(file: string): void {
+        this.tellNotSaved(file, this.takeAnnounced(file), null);
+    }
+
     /** The DAW saved this file, at `savedAt` (milliseconds). */
     saved(file: string, savedAt: number): void {
+        this.take(file, savedAt);
+        // Still there if no version is being made, as when paused since.
+        this.unsaved(file);
+    }
+
+    private take(file: string, savedAt: number): void {
         const item = this.items.get(pathKey(file));
         // The answer to its question will save it as it is then.
         if (item && this.isAsked(item)) return;
@@ -228,6 +271,19 @@ export class AutoSave {
         return item.state === "unsure" && item.askedFor === this.options.knownAccount() && !this.isKnown(item);
     }
 
+    /** Whether a save of this file becomes a version at once. */
+    private isToBeSaved(file: string): boolean {
+        const copy = this.options.workingCopies.find(file);
+        const user = this.options.knownAccount();
+        return copy !== null && isFollowed(copy) && (user === null || user === copy.account) && this.pausedUntil === null && !this.isClosed;
+    }
+
+    private takeAnnounced(file: string): string | undefined {
+        const versionId = this.announced.get(pathKey(file));
+        this.announced.delete(pathKey(file));
+        return versionId;
+    }
+
     private isWantedByOther({ wantedBy }: Item): boolean {
         return wantedBy !== null && wantedBy !== this.options.knownAccount();
     }
@@ -324,8 +380,10 @@ export class AutoSave {
 
     private save(file: string, linked: Linked = { newProject: null }): Promise<void> {
         this.put(file, { isDue: false });
-        const saving = this.trySaving(file, linked)
-            .catch((error: unknown) => this.afterFailure(file, error))
+        const versionId = this.takeAnnounced(file);
+        const saving = this.trySaving(file, linked, versionId)
+            .then((isMade) => (isMade ? undefined : this.tellNotSaved(file, versionId, null)))
+            .catch(async (error: unknown) => this.tellNotSaved(file, versionId, await this.afterFailure(file, error)))
             .finally(async () => {
                 this.saving.delete(saving);
                 await this.mark();
@@ -334,26 +392,34 @@ export class AutoSave {
         return saving;
     }
 
-    private async trySaving(file: string, { newProject }: Linked): Promise<void> {
+    /** false: there was no version to make. */
+    private async trySaving(file: string, { newProject }: Linked, versionId: string | undefined): Promise<boolean> {
         const copy = this.options.workingCopies.find(file);
-        if (copy && !isFollowed(copy)) return void this.forget(file);
+        let isMade = false;
+        if (copy && !isFollowed(copy)) {
+            this.forget(file);
+            return isMade;
+        }
         try {
             const { savedAt } = this.itemOf(file);
-            const prepared = await this.options.queue.save({ projectFile: file, message: null });
-            this.tell({ ...prepared, newProject, savedAt });
+            const prepared = await this.options.queue.save({ projectFile: file, message: null, versionId });
+            isMade = true;
+            this.tell(file, () => this.options.onSaved?.({ ...prepared, newProject, savedAt }));
         } catch (error) {
             // Opened, copied or restored, but not changed.
             if (!(error instanceof SaveError && error.kind === "unchanged")) throw error;
         }
         // Unless it was saved again meanwhile.
         if (!this.items.get(pathKey(file))?.isDue) this.forget(file);
+        return isMade;
     }
 
-    private async afterFailure(file: string, cause: unknown): Promise<void> {
+    /** Gives what to tell the user, or null if there is nothing to save any more. */
+    private async afterFailure(file: string, cause: unknown): Promise<string | null> {
         const isGone = await isMissing(file);
         const isUnplugged = isGone && this.itemOf(file).wantedBy !== null && (await isMissing(driveOf(file)));
         // Renamed or deleted: under its new name, it is another file.
-        if (isGone && !isUnplugged) return void this.forget(file);
+        if (isGone && !isUnplugged) return this.forget(file);
         const error = isUnplugged ? new SaveError("project_unreadable", `Son disque « ${driveName(file) ?? ""} » n’est pas branché.`) : cause;
         const isExpected = error instanceof ApiError || error instanceof SaveError;
         if (!isExpected) console.error(`Couldn't save ${file}:`, error);
@@ -361,9 +427,10 @@ export class AutoSave {
         this.put(file, { problem });
         this.notify();
         const canRetry = error instanceof ApiError ? error.retryable : error instanceof SaveError && error.kind === "project_unreadable";
-        if (!canRetry || this.isClosed) return;
+        if (!canRetry || this.isClosed) return problem;
         clearTimeout(this.timer);
         this.timer = setTimeout(() => this.wake(), this.options.retryMs ?? RETRY_MS).unref();
+        return problem;
     }
 
     /** The projects of this computer's files, those just made included: an empty one among them isn't free. */
@@ -390,11 +457,15 @@ export class AutoSave {
         await seen.set(Math.max(seen.atStart, Math.min(now - SEEN_MARGIN_MS, ...pending)));
     }
 
-    private tell(saved: AutoSaved): void {
+    private tellNotSaved(file: string, versionId: string | undefined, problem: string | null): void {
+        if (versionId !== undefined) this.tell(file, () => this.options.onNotSaved?.(versionId, problem));
+    }
+
+    private tell(file: string, listener: () => void): void {
         try {
-            this.options.onSaved?.(saved);
+            listener();
         } catch (error) {
-            console.error(`Couldn't tell of the save of ${saved.save.project_file}:`, error);
+            console.error(`Couldn't tell of the save of ${file}:`, error);
         }
     }
 

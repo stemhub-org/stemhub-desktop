@@ -21,6 +21,8 @@ export interface SaveRequest {
     /** The version the project file comes from. */
     parentVersionId: string | null;
     message: string | null;
+    /** The version's id, if it was told already. */
+    versionId?: string;
     /** The samples from outside the project's folder that the user already agreed to upload. */
     approvedOutside?: readonly string[];
 }
@@ -142,7 +144,7 @@ function saveOf(request: SaveRequest, dawName: string, collected: Collected, pro
         created_at: new Date().toISOString(),
         version: {
             // Chosen here: sending the save twice makes one version.
-            version_id: randomUUID(),
+            version_id: request.versionId ?? randomUUID(),
             expected_head_version_id: request.headVersionId,
             parent_version_id: request.parentVersionId,
             message: messageOf(request.message),

@@ -64,6 +64,8 @@ export interface QueueOptions {
 export interface NewSave {
     projectFile: string;
     message: string | null;
+    /** The version's id, if it was told already. */
+    versionId?: string;
     signal?: AbortSignal;
     onProgress?: (done: number, total: number) => void;
 }
@@ -126,7 +128,7 @@ export class SaveQueue {
     }
 
     /** Copies the project as it is now, to send it as soon as possible. Ends once the copy is safe. */
-    save({ projectFile, message, signal, onProgress }: NewSave): Promise<Prepared> {
+    save({ projectFile, message, versionId, signal, onProgress }: NewSave): Promise<Prepared> {
         // One at a time: the second save of a file builds on the first.
         return this.inTurn(async () => {
             signal?.throwIfAborted();
@@ -139,6 +141,7 @@ export class SaveQueue {
             const request = {
                 projectFile,
                 message,
+                versionId,
                 account: copy.account,
                 projectId: copy.project_id,
                 branchId: copy.branch_id,

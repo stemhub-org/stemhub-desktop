@@ -48,6 +48,9 @@ export interface CoreOptions {
     onSent?: QueueOptions["onSent"];
     /** A save in the DAW became a version, sent or not yet. */
     onAutoSaved?: AutoSaveOptions["onSaved"];
+    /** Before that: the version is about to be made, then maybe wasn't. */
+    onAutoSaving?: AutoSaveOptions["onSaving"];
+    onNotAutoSaved?: AutoSaveOptions["onNotSaved"];
     /** A version was given another message, by any window. */
     onDescribed?: (versionId: string, message: string | null) => void;
 }
@@ -105,10 +108,14 @@ export async function openCore(options: CoreOptions): Promise<Core> {
         isReady: () => !plugin.isRunning() && options.isSetUp(),
         onChange,
         onSaved: options.onAutoSaved,
+        onSaving: options.onAutoSaving,
+        onNotSaved: options.onNotAutoSaved,
     });
     const watcher = new ProjectWatcher({
         trees: () => folders.paths(),
         folders: () => workingCopies.list().map(({ file }) => dirname(file)),
+        onSaving: (file, modifiedMs) => void autoSave.announce(file, modifiedMs),
+        onUnsaved: (file) => autoSave.unsaved(file),
         onSaved: (file, modifiedMs) => autoSave.saved(file, modifiedMs),
         since: seen.atStart,
         isKnown: (file) => isCheckedAtStart(workingCopies.find(file)),

@@ -7,7 +7,7 @@ import { FolderWatch } from "./folderWatch";
 import { isProjectSaved, projectsIn, type FileState } from "./projectFiles";
 import { whenWritten, type Patience } from "./written";
 
-const PATIENCE: Patience = { quietMs: 2_000, pollMs: 250, lockedMs: 60_000 };
+const PATIENCE: Patience = { quietMs: 2_000, pollMs: 100, lockedMs: 60_000 };
 /** How often the folders are looked for again: a drive plugged in, a DAW just installed. */
 const CHECK_MS = 30_000;
 /** How often they are looked through: a busy system can lose a signal, or a sleeping one. */
@@ -23,6 +23,10 @@ export interface WatcherOptions {
     /** A project was saved, and nothing writes in it any more. Its contents may still be the same as
      * before. If the DAW stopped for long in the middle of a save, this is called again at the end. */
     onSaved: (file: string, modifiedMs: number) => void;
+    /** A project seems saved, but may still be written in. `onSaved` or `onUnsaved` follows. */
+    onSaving?: (file: string, modifiedMs: number) => void;
+    /** After `onSaving`: it wasn't saved after all, such as a file gone since. */
+    onUnsaved?: (file: string) => void;
     /** Of the projects found, those modified before this (milliseconds) aren't told about. Now, by default. */
     since?: number;
     /** These are told about the first time they are found, whatever their date: a drive may have been away. */
@@ -130,12 +134,27 @@ export class ProjectWatcher {
             writing.isTouched = false;
             return isTouched;
         };
-        const state = await whenWritten(file, wasTouched, this.options.patience ?? PATIENCE, this.closing.signal);
+        const { patience = PATIENCE, onSaving, onSaved, onUnsaved } = this.options;
+        let isTold = false;
+        const onPaused = (paused: FileState) => {
+            if (isTold || !this.isChanged(file, paused)) return;
+            isTold = true;
+            this.tell(file, () => onSaving?.(file, paused.modifiedMs));
+        };
+        const state = await whenWritten(file, wasTouched, patience, this.closing.signal, onPaused);
         this.writing.delete(key);
-        if (state === null || this.closing.signal.aborted || !this.isSaved(file, state)) return;
+        if (this.closing.signal.aborted) return;
+        if (state === null || !this.isSaved(file, state)) {
+            if (isTold) this.tell(file, () => onUnsaved?.(file));
+            return;
+        }
         this.known.set(key, state.id);
+        this.tell(file, () => onSaved(file, state.modifiedMs));
+    }
+
+    private tell(file: string, listener: () => void): void {
         try {
-            this.options.onSaved(file, state.modifiedMs);
+            listener();
         } catch (error) {
             console.error(`Couldn't handle the save of ${file}:`, error);
         }
@@ -143,13 +162,17 @@ export class ProjectWatcher {
 
     /** A project seen before was saved if it changed, whatever its date: a network drive can have another time.
      * One never seen may be an old project just copied here: its date tells. */
-    private isSaved(file: string, { id, modifiedMs }: FileState): boolean {
-        const key = pathKey(file);
-        const known = this.known.get(key);
+    private isChanged(file: string, { id, modifiedMs }: FileState): boolean {
+        const known = this.known.get(pathKey(file));
         if (known !== undefined) return known !== id;
         // The computer's clock can be set back meanwhile.
-        if (modifiedMs >= Math.min(this.since, Date.now()) - DATE_PRECISION_MS || this.options.isKnown?.(file)) return true;
-        this.known.set(key, id);
+        return modifiedMs >= Math.min(this.since, Date.now()) - DATE_PRECISION_MS || this.options.isKnown?.(file) === true;
+    }
+
+    /** One that isn't is remembered as it is. */
+    private isSaved(file: string, state: FileState): boolean {
+        if (this.isChanged(file, state)) return true;
+        this.known.set(pathKey(file), state.id);
         return false;
     }
 }
