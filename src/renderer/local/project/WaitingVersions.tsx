@@ -52,7 +52,7 @@ function Line({ version: { versionId, message, savedAt, dawName, fileName }, isW
                 </div>
                 {!isWriting && <Button ref={button} variant="ghost" size="sm" onClick={() => onWriting(true)}>{message ? "Modifier" : "Ajouter un message"}</Button>}
             </div>
-            {isWriting && <MessageField label={fileName} message={message} onWriting={() => undefined} onSave={(next) => ask({ type: "set_message", versionId, message: next })} onClose={close} />}
+            {isWriting && <MessageField label={fileName} message={message} isFocused onWriting={() => undefined} onSave={(next) => ask({ type: "set_message", versionId, message: next })} onClose={close} />}
         </li>
     );
 }

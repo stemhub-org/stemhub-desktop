@@ -56,6 +56,21 @@ const newProject = (file: string, unsent: number): CardButton => ({
     }),
 });
 
+/** It is still on StemHub, to restore from there: only asked when the file may come back with its drive. */
+const removeMissing = (projectId: string, drive: string | null): CardButton => ({
+    label: "Retirer de la liste",
+    action: { type: "remove_project", projectId, unsent: 0 },
+    variant: "ghost",
+    ...(drive !== null && {
+        confirm: {
+            title: "Retirer ce projet de la liste ?",
+            text: `Son fichier est peut-être encore sur le disque « ${drive} ». Le projet reste sur StemHub.`,
+            button: "Retirer",
+            cancel: "Annuler",
+        },
+    }),
+});
+
 const removeGone = (projectId: string, unsent: number): CardButton => ({
     label: "Retirer de la liste",
     action: { type: "remove_project", projectId, unsent },
@@ -80,7 +95,7 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
         case "missing":
             return alert("Fichier projet introuvable", {
                 text: state.drive === null ? `Il n’est plus dans ${state.folder}.` : `Était sur le disque « ${state.drive} », non branché.`,
-                buttons: [{ label: "Localiser", action: { type: "locate", file }, variant: "secondary" }, ...forProject("restore", "Restaurer la dernière", "ghost"), ...(projectId === null ? [] : [{ label: "Retirer de la liste", action: { type: "remove_project", projectId, unsent: 0 }, variant: "ghost" } as const])],
+                buttons: [{ label: "Localiser", action: { type: "locate", file }, variant: "secondary" }, ...forProject("restore", "Restaurer la dernière", "ghost"), ...(projectId === null ? [] : [removeMissing(projectId, state.drive)])],
             });
         case "unsure": {
             const answer = (id: string | null, label: string, variant: CardButton["variant"]): CardButton => ({ label, action: { type: "answer", file, projectId: id }, variant });

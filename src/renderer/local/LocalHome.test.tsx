@@ -221,6 +221,15 @@ describe("a project's card", () => {
         expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "remove_project", projectId: "p1", unsent: 1 });
     });
 
+    it("asks before taking off the list a project whose drive isn't plugged in", async () => {
+        await open({ cards: [card({ kind: "missing", drive: "SSD Music", folder: "/x" })] });
+        await click("Retirer de la liste");
+        expect(within(screen.getByRole("dialog")).getByText(/encore sur le disque « SSD Music »/)).toBeTruthy();
+        expect(doIt).not.toHaveBeenCalled();
+        await click("Retirer");
+        expect(doIt).toHaveBeenCalledExactlyOnceWith({ type: "remove_project", projectId: "p1", unsent: 0 });
+    });
+
     it("makes a new project from one that is gone, telling first what is lost", async () => {
         const view = await open({ cards: [card({ kind: "gone", unsent: 0, isFollowed: true })] });
         await click("En faire un nouveau projet");

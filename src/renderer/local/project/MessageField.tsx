@@ -9,13 +9,15 @@ interface Props {
     message: string | null;
     /** Gives why it couldn't be changed, or null. */
     onSave: (message: string | null) => Promise<string | null>;
+    /** Whether it takes the keyboard's focus as it appears. */
+    isFocused: boolean;
     /** The user is about to type. */
     onWriting: () => void;
     /** What closes the field, when the version has a message already. */
     onClose?: () => void;
 }
 
-export function MessageField({ label, message, onWriting, onSave, onClose }: Props) {
+export function MessageField({ label, message, isFocused, onWriting, onSave, onClose }: Props) {
     const [draft, setDraft] = useState(message ?? "");
     const [isSending, setIsSending] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function MessageField({ label, message, onWriting, onSave, onClose }: Pro
                     maxLength={MAX_MESSAGE_LENGTH}
                     readOnly={isSending}
                     invalid={problem !== null}
-                    autoFocus={onClose !== undefined}
+                    autoFocus={isFocused}
                     onFocus={onWriting}
                     onChange={(event) => setDraft(event.target.value)}
                     className="min-w-48 flex-1"

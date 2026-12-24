@@ -34,7 +34,7 @@ export interface Dialogs {
 export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "restore" | "applications"> {
     workingCopies: WorkingCopies;
     queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject" | "removeProject">;
-    autoSave: Pick<AutoSave, "list" | "answer" | "saved" | "send" | "dismiss" | "dropGone" | "isOthers">;
+    autoSave: Pick<AutoSave, "list" | "answer" | "saved" | "send" | "dismiss" | "drop" | "dropGone" | "isOthers">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
     signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "deleteBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
@@ -264,18 +264,22 @@ export class LocalProjects {
     }
 
     private async removeProject(projectId: string, unsent: number): Promise<void> {
-        const { queue, watch } = this.options;
-        if (!(await queue.removeProject({ account: this.account(), projectId, unsent }))) throw new Refused("Ce projet a encore des versions à envoyer : elles seraient perdues. Réessaie plus tard.");
+        const { queue, autoSave, watch } = this.options;
+        const account = this.account();
+        const files = this.copiesOf(account).filter((copy) => copy.project_id === projectId).map(({ file }) => file);
+        if (!(await queue.removeProject({ account, projectId, unsent }))) throw new Refused("Ce projet a encore des versions à envoyer : elles seraient perdues. Réessaie plus tard.");
+        autoSave.drop(files);
         watch();
     }
 
     private async removeFile(file: string): Promise<void> {
-        const { queue, workingCopies, watch } = this.options;
+        const { queue, autoSave, workingCopies, watch } = this.options;
         const copy = this.copyOf(file);
         if (await this.isThere(copy.file)) throw new Refused(`${basename(file)} est de nouveau là.`);
         const key = pathKey(copy.file);
         if (queue.list().some(({ save }) => pathKey(save.project_file) === key)) throw new Refused(`${basename(file)} a encore des versions à envoyer. Réessaie une fois envoyées.`);
         await workingCopies.remove((other) => pathKey(other.file) === key);
+        autoSave.drop([copy.file]);
         watch();
     }
 

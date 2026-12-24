@@ -722,6 +722,22 @@ describe("a version's message", () => {
         expect(document.activeElement).toBe(button("Modifier le message"));
     });
 
+    it("keeps the keyboard in the list when a version is picked there", async () => {
+        await open();
+        const pick = async (name: RegExp) => {
+            act(() => button(name)!.focus());
+            await click(name);
+            await settle();
+        };
+        await pick(/^V1 · /);
+        expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message de V1" }));
+        await pick(/^V2 · /);
+        expect(document.activeElement).toBe(button(/^V2 · /));
+        await click(/^V1 de Mix original/);
+        await settle();
+        expect(document.activeElement).not.toBe(screen.getByRole("textbox", { name: "Message de V1" }));
+    });
+
     it("isn't changed for someone else", async () => {
         await open("/local/projects/p1?version=i1");
         expect(within(detail()).getByText(/par Maya/)).toBeTruthy();

@@ -32,15 +32,11 @@ export function VersionList({ branchName, versions, selectedId, isMine, onSelect
                 {versions.map((version) => {
                     const { id, created_at: savedAt } = version.entry.version;
                     const isShown = id === selectedId;
-                    // Another version saved while its message is typed mustn't take its place: writing picks it.
-                    const pick = () => onSelect(id);
                     return (
                         <li key={id} data-shown={isShown || undefined} className={cn("grid min-h-12 grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 py-1.5 pr-5 pl-[38px] text-sm", !isShown && "hover:bg-foreground/[0.03]")}>
                             {isShown && <Selection group="version-row" />}
                             <span className="text-xs font-extrabold tabular-nums">{version.label}</span>
-                            {isShown && isMine(version)
-                                ? <OwnMessage version={version} onPick={pick} onSave={(message) => onMessage(id, message)} />
-                                : <Message version={version} isShown={isShown} onPick={pick} />}
+                            <Message version={version} isShown={isShown} isOwn={isMine(version)} onPick={() => onSelect(id)} onSave={(message) => onMessage(id, message)} />
                             <time dateTime={savedAt} title={formatDateTime(savedAt)} className="text-xs text-foreground-muted tabular-nums">{formatTimeAgo(savedAt)}</time>
                         </li>
                     );
@@ -50,25 +46,23 @@ export function VersionList({ branchName, versions, selectedId, isMine, onSelect
     );
 }
 
-/** The whole row picks the version. */
-function Message({ version: { entry, label }, isShown, onPick }: { version: HistoryVersion; isShown: boolean; onPick: () => void }) {
-    const text = entry.version.message || "Sans message";
-    return (
-        <button
-            type="button"
-            aria-current={isShown ? "true" : undefined}
-            aria-label={`${label} · ${text}`}
-            onClick={onPick}
-            className={cn("min-w-0 text-left break-words after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-foreground", !isShown && "line-clamp-2", !entry.version.message && "text-foreground-muted")}
-        >
-            {text}
-        </button>
-    );
+interface MessageProps {
+    version: HistoryVersion;
+    isShown: boolean;
+    isOwn: boolean;
+    onPick: () => void;
+    onSave: (message: string | null) => Promise<string | null>;
 }
 
-function OwnMessage({ version, onPick, onSave }: { version: HistoryVersion; onPick: () => void; onSave: (message: string | null) => Promise<string | null> }) {
-    const { message } = version.entry.version;
+function Message({ version: { entry, label }, isShown, isOwn, onPick, onSave }: MessageProps) {
+    const { message } = entry.version;
+    const text = message || "Sans message";
     const [isEditing, setIsEditing] = useState(false);
+    /** Picked from its row, whose button may give its place to the field: the keyboard's focus goes there too. */
+    const [isPicked, setIsPicked] = useState(false);
+    useEffect(() => {
+        if (!isShown) setIsPicked(false);
+    }, [isShown]);
     const editButton = useRef<HTMLButtonElement>(null);
     /** The field goes away with the keyboard's focus: the pencil takes it, once it is back. */
     const wasWriting = useRef(false);
@@ -77,21 +71,35 @@ function OwnMessage({ version, onPick, onSave }: { version: HistoryVersion; onPi
         wasWriting.current = false;
         if (document.activeElement === document.body) editButton.current.focus();
     });
+    // Another version saved while its message is typed mustn't take its place: writing picks it.
     const write = () => {
         wasWriting.current = true;
         onPick();
     };
-    if (isEditing || !message) {
+    const pick = () => {
+        setIsPicked(true);
+        onPick();
+    };
+    if (isShown && isOwn && (isEditing || !message)) {
         return (
             <div className="min-w-0 py-1.5">
-                <MessageField label={version.label} message={message} onWriting={write} onSave={onSave} onClose={isEditing ? () => setIsEditing(false) : undefined} />
+                <MessageField label={label} message={message} isFocused={isEditing || isPicked} onWriting={write} onSave={onSave} onClose={isEditing ? () => setIsEditing(false) : undefined} />
             </div>
         );
     }
     return (
         <div className="flex min-w-0 items-center gap-1">
-            <Message version={version} isShown onPick={onPick} />
-            <Button ref={editButton} variant="icon" size="sm" aria-label="Modifier le message" title="Modifier le message" className="z-10" icon={<Pencil size={14} aria-hidden="true" />} onClick={() => setIsEditing(true)} />
+            {/* The whole row picks the version. */}
+            <button
+                type="button"
+                aria-current={isShown ? "true" : undefined}
+                aria-label={`${label} · ${text}`}
+                onClick={pick}
+                className={cn("min-w-0 text-left break-words after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-foreground", !isShown && "line-clamp-2", !message && "text-foreground-muted")}
+            >
+                {text}
+            </button>
+            {isShown && isOwn && <Button ref={editButton} variant="icon" size="sm" aria-label="Modifier le message" title="Modifier le message" className="z-10" icon={<Pencil size={14} aria-hidden="true" />} onClick={() => setIsEditing(true)} />}
         </div>
     );
 }
