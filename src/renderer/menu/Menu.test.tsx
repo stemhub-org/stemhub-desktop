@@ -97,7 +97,7 @@ describe("the menu's page", () => {
         click("Open StemHub");
         click("Settings");
         expect(screen.getByText("Late Night · just now")).toBeTruthy();
-        click(/maya saved a version on main/);
+        click(/maya saved a version on Original Mix/);
         expect(bridge.open.mock.calls).toEqual([[{ page: "home" }], [{ page: "settings" }], [{ page: "project", projectId: "late" }]]);
         click("Quit StemHub");
         expect(bridge.quit).toHaveBeenCalledOnce();

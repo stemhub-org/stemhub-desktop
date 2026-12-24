@@ -92,7 +92,7 @@ describe("a project's page", () => {
         await open();
         expect(await screen.findByText("2 branches · 3 versions · one per save")).toBeTruthy();
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Night Drive");
-        expect(picked()).toEqual(["V2 on main"]);
+        expect(picked()).toEqual(["V2 on Original Mix"]);
         expect(within(detail()).getByText("V2 · main")).toBeTruthy();
         expect(within(detail()).getByText("Mixer · 2 changes since V1")).toBeTruthy();
         expect(within(detail()).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["MasterVolume lowered", "VoxEQ added in slot 2"]);
@@ -103,11 +103,11 @@ describe("a project's page", () => {
 
     it("goes to another version, from the lanes or from the list, and to another branch", async () => {
         const { where } = await open();
-        await click(/^V1 on main/);
+        await click(/^V1 on Original Mix/);
         expect(where()).toBe("/local/projects/p1?version=v1");
         expect(within(detail()).getByText(/nothing to compare it with/)).toBeTruthy();
         await click(/V2.*Bass rewrite/);
-        expect(picked()).toEqual(["V2 on main"]);
+        expect(picked()).toEqual(["V2 on Original Mix"]);
         await click("Branch: main");
         await click("ideas");
         expect(where()).toBe("/local/projects/p1?branch=ideas");
@@ -124,7 +124,7 @@ describe("a project's page", () => {
         await click("Open in FL Studio");
         expect(doIt).toHaveBeenLastCalledWith({ type: "open", file: "/Music/Song.flp" });
         expect(screen.getByText("FL Studio didn't open the project.")).toBeTruthy();
-        await click(/^V1 on main/);
+        await click(/^V1 on Original Mix/);
         expect(button("Open in FL Studio")).toBeNull();
         expect(button("Restore this version")).toBeTruthy();
     });
@@ -348,7 +348,7 @@ describe("branches", () => {
         // Nor from the last one, once the user stopped the project.
         shown = { ...shown, files: [file({ isStopped: true })] };
         await act(async () => change());
-        await click(/^V2 on main/);
+        await click(/^V2 on Original Mix/);
         await newBranch();
         expect((within(dialog()).getByRole("radio", { name: /new branch/ }) as HTMLInputElement).checked).toBe(true);
     });
@@ -425,7 +425,7 @@ describe("branches", () => {
         // Its saves go on the other branch: main is switched to instead.
         shown = { ...shown, files: [file({ branchId: "louder" })] };
         await act(async () => change());
-        await click(/^V2 on main/);
+        await click(/^V2 on Original Mix/);
         expect(button("Open in FL Studio")).toBeNull();
         expect(button("Switch to main")).toBeTruthy();
     });
@@ -481,7 +481,7 @@ describe("replacing main", () => {
         expect(doIt.mock.calls).toEqual([[REPLACE]]);
         expect(where()).toBe("/local/projects/p1?branch=main");
         // Though no file of this computer changed.
-        expect(picked()).toEqual(["V3 on main"]);
+        expect(picked()).toEqual(["V3 on Original Mix"]);
     });
 
     it("shows what changed after a refusal, before the user tries again", async () => {
@@ -645,7 +645,7 @@ describe("a version's message", () => {
         const field = screen.getByRole("textbox", { name: "Message of V3" }) as HTMLInputElement;
         expect(field.value).toBe("808 sl");
         expect(document.activeElement).toBe(field);
-        expect(button(/^V4 on main/)).toBeTruthy();
+        expect(button(/^V4 on Original Mix/)).toBeTruthy();
     });
 
     it("gives the keyboard back to Edit", async () => {
@@ -654,7 +654,7 @@ describe("a version's message", () => {
         fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
         await settle();
         expect(document.activeElement).toBe(button("Edit"));
-        await click(/^V1 on main/);
+        await click(/^V1 on Original Mix/);
         act(() => screen.getByRole("textbox").focus());
         await type("Intro");
         await click("Add message");
@@ -674,7 +674,7 @@ describe("the history", () => {
     it("has the versions not sent yet, and keeps them until StemHub's answer has them", async () => {
         shown = { ...shown, waiting: [waits("v3")], files: [file({ versionId: "v3" })] };
         await open();
-        expect(picked()).toEqual(["V3 on main"]);
+        expect(picked()).toEqual(["V3 on Original Mix"]);
         expect(within(detail()).getByText(/Not on StemHub yet/)).toBeTruthy();
         // Sent: StemHub is asked again, once.
         const before = asked("/branches/main/");
@@ -688,7 +688,7 @@ describe("the history", () => {
         shown = { ...shown, waiting: [] };
         await act(async () => change());
         await waitFor(() => expect(asked("/branches/main/")).toBe(before + 1));
-        expect(picked()).toEqual(["V3 on main"]);
+        expect(picked()).toEqual(["V3 on Original Mix"]);
         await act(async () => answer());
         await waitFor(() => expect(within(detail()).getByText("Mixer · 1 change since V2")).toBeTruthy());
         expect(asked("/branches/main/")).toBe(before + 1);
@@ -697,7 +697,7 @@ describe("the history", () => {
     it("doesn't offer to restore a version only a lost file has", async () => {
         shown = { ...shown, waiting: [waits("v3")], files: [file({ versionId: "v3", isThere: false })] };
         await open();
-        expect(picked()).toEqual(["V3 on main"]);
+        expect(picked()).toEqual(["V3 on Original Mix"]);
         expect(button("Restore this version")).toBeNull();
     });
 
@@ -721,7 +721,7 @@ describe("the history", () => {
         shown = { ...shown, waiting: [] };
         await act(async () => change());
         await settle();
-        expect(picked()).toEqual(["V3 on main"]);
+        expect(picked()).toEqual(["V3 on Original Mix"]);
         expect(screen.getByText(/^Not now\./)).toBeTruthy();
         server.historyProblem = null;
         await act(async () => void fireEvent.focus(window));
@@ -736,7 +736,7 @@ describe("the history", () => {
         shown = { ...shown, waiting: [], files: [file({ isOther: true })] };
         await act(async () => change());
         await settle();
-        expect(picked()).toEqual(["V2 on main"]);
+        expect(picked()).toEqual(["V2 on Original Mix"]);
     });
 
     it("says why it isn't there, and tries again", async () => {
@@ -758,9 +758,9 @@ describe("the history", () => {
         expect(screen.getAllByText("Couldn't load")).toHaveLength(2);
         expect(screen.getByText("2 branches · one per save")).toBeTruthy();
         server.historyProblem = null;
-        await click("Load main again");
+        await click("Load Original Mix again");
         await settle();
-        expect(picked()).toEqual(["V2 on main"]);
+        expect(picked()).toEqual(["V2 on Original Mix"]);
     });
 
     it("shows the versions only this computer has, when the history isn't there", async () => {
@@ -827,7 +827,7 @@ describe("the history", () => {
         shown = { ...shown, problem: "Can't reach the StemHub server." };
         await act(async () => change());
         expect(screen.getByText("Not up to date")).toBeTruthy();
-        expect(picked()).toEqual(["V2 on main"]);
+        expect(picked()).toEqual(["V2 on Original Mix"]);
     });
 
     it("has nothing yet, or nothing on one branch", async () => {
