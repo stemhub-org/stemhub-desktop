@@ -1,6 +1,6 @@
 {
   "name": "stemhub-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "StemHub desktop app: the signed-in pages of the web app, in Electron.",
   "author": "StemHub",
