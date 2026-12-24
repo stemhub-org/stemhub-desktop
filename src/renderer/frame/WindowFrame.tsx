@@ -8,6 +8,7 @@ import { useSettings } from "../useSettings";
 import { AccountButton } from "./AccountButton";
 import { AutoSave } from "./AutoSavePanel";
 import { ModeSwitch } from "./ModeSwitch";
+import "../studio";
 import "./frame.css";
 
 export function WindowFrame({ children }: { children: ReactNode }) {
@@ -22,7 +23,7 @@ export function WindowFrame({ children }: { children: ReactNode }) {
     }, [pathname]);
 
     return (
-        <div className="flex h-screen flex-col bg-background text-foreground">
+        <div className="studio flex h-screen flex-col bg-background text-foreground">
             <header className="title-bar relative z-10 shrink-0 border-b border-line select-none">
                 {setupStep !== null && (
                     <>
@@ -36,7 +37,7 @@ export function WindowFrame({ children }: { children: ReactNode }) {
                     <>
                         <span />
                         <ModeSwitch />
-                        <div className="flex items-center justify-end gap-3">
+                        <div className="flex items-center justify-end gap-3.5">
                             <AutoSave />
                             {/* the website's own bar has the account */}
                             {modeOf(pathname) === "local" && <AccountButton />}

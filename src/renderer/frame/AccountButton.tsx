@@ -10,15 +10,15 @@ export function AccountButton() {
 
     return (
         <div ref={root} className="relative [app-region:no-drag]">
-            <button ref={button} type="button" aria-expanded={isOpen} aria-label={user ? `Account: ${user.username}` : "Account"} onClick={() => setIsOpen(!isOpen)} className="relative block focus-corners">
+            <button ref={button} type="button" aria-expanded={isOpen} aria-label={user ? `Compte : ${user.username}` : "Compte"} onClick={() => setIsOpen(!isOpen)} className="block rounded-full!">
                 {user ? (
-                    <Avatar src={user.avatar_url} alt="" name={user.username} className="size-7 bg-primary! object-cover text-primary-foreground!" />
+                    <Avatar src={user.avatar_url} alt="" name={user.username} className="size-8 rounded-full object-cover" />
                 ) : (
-                    <span aria-hidden="true" className="block size-7 bg-foreground/10" />
+                    <span aria-hidden="true" className="block size-8 rounded-full bg-foreground/10" />
                 )}
             </button>
             {isOpen && (
-                <div className="absolute top-[calc(100%+0.75rem)] right-0 w-72 border border-line bg-background-secondary shadow-[5px_5px_0_var(--panel-shadow)]">
+                <div className="floating under-button absolute top-[calc(100%+0.75rem)] right-0 w-72">
                     <AccountMenu inAdmin={false} onNavigate={() => setIsOpen(false)} />
                 </div>
             )}

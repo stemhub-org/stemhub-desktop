@@ -25,7 +25,7 @@ describe("frameOptions", () => {
     });
 
     it("leaves the bar's bottom line visible under the buttons of Windows", () => {
-        expect(frameOptions("win32").titleBarOverlay).toEqual({ color: "#0A0A0A", symbolColor: "#FFFFFF", height: 47 });
+        expect(frameOptions("win32").titleBarOverlay).toEqual({ color: "#0C0D0F", symbolColor: "#F5F5F2", height: 51 });
     });
 });
 
@@ -44,9 +44,9 @@ describe("serveWindowFrame", () => {
     it("paints the window in the page's theme", () => {
         const { emit, paint } = setUp();
         emit(FRAME_CHANNELS.theme, `${APP}/login`, false);
-        expect(paint).toHaveBeenLastCalledWith({ color: "#FFFFFF", symbolColor: "#0A0A0A" });
+        expect(paint).toHaveBeenLastCalledWith({ color: "#F0F1EE", symbolColor: "#191B18" });
         emit(FRAME_CHANNELS.theme, `${APP}/local`, true);
-        expect(paint).toHaveBeenLastCalledWith({ color: "#0A0A0A", symbolColor: "#FFFFFF" });
+        expect(paint).toHaveBeenLastCalledWith({ color: "#0C0D0F", symbolColor: "#F5F5F2" });
     });
 
     it("pauses auto-save, and starts it again", () => {

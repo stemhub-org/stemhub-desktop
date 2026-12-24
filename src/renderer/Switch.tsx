@@ -1,13 +1,27 @@
+import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
+interface Props {
+    label: string;
+    /** What a screen reader calls it, when the label changes with its state. */
+    name?: string;
+    /** Under the label. */
+    text?: ReactNode;
+    isOn: boolean;
+    onChange: (isOn: boolean) => void;
+    className?: string;
+}
+
 /** A line with its switch on the right. */
-export function Switch({ label, isOn, onChange, className }: { label: string; isOn: boolean; onChange: (isOn: boolean) => void; className?: string }) {
+export function Switch({ label, name = label, text, isOn, onChange, className }: Props) {
+    const textId = useId();
     return (
-        <button type="button" role="switch" aria-checked={isOn} onClick={() => onChange(!isOn)} className={cn("flex items-center justify-between gap-4 px-4 py-3.5 text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground", className)}>
-            {label}
-            <span aria-hidden="true" className={cn("flex h-[18px] w-8 shrink-0 items-center border-[1.5px] px-[2.5px]", isOn ? "justify-end border-foreground" : "border-line")}>
-                <span className={cn("size-2.5", isOn ? "lime-marker" : "bg-foreground-muted")} />
+        <button type="button" role="switch" aria-checked={isOn} aria-label={name} aria-describedby={text ? textId : undefined} onClick={() => onChange(!isOn)} className={cn("flex w-full items-center justify-between gap-4 text-left text-[13px]", className)}>
+            <span className="flex min-w-0 flex-col gap-0.5">
+                {label}
+                {text && <span id={textId} className="text-xs font-normal text-foreground-muted">{text}</span>}
             </span>
+            <span aria-hidden="true" className="switch-knob" />
         </button>
     );
 }

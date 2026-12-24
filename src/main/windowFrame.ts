@@ -4,12 +4,12 @@ import type { BrowserWindowConstructorOptions } from "electron";
 import { FRAME_CHANNELS, type AutoSaveStatus } from "../shared/bridge";
 import { isAppUrl } from "./routes";
 
-const TITLE_BAR_HEIGHT = 48;
-/** On macOS: in the middle of the bar's height, as far from the edge as its other end. */
-const MAC_BUTTONS = { x: 16, y: 16 };
-/** The website's background and text (stemhub/frontend/app/globals.css). */
-const DARK = { color: "#0A0A0A", symbolColor: "#FFFFFF" };
-const LIGHT = { color: "#FFFFFF", symbolColor: "#0A0A0A" };
+const TITLE_BAR_HEIGHT = 52;
+/** On macOS: in the middle of the bar's height. */
+const MAC_BUTTONS = { x: 16, y: 19 };
+/** The bar's background and text: --rail and --foreground (stemhub/frontend/components/studio.css). */
+const DARK = { color: "#0C0D0F", symbolColor: "#F5F5F2" };
+const LIGHT = { color: "#F0F1EE", symbolColor: "#191B18" };
 
 /** A pixel shorter: on Windows, the buttons have a background, which would hide the line under the bar. */
 export const BUTTONS_HEIGHT = TITLE_BAR_HEIGHT - 1;

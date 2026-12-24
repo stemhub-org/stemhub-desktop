@@ -98,7 +98,7 @@ describe("the title bar", () => {
         for (const path of ["/login", "/register"]) {
             const { view } = await open(path);
             expect(screen.queryByRole("button")).toBeNull();
-            expect(screen.queryByText("Auto-save on")).toBeNull();
+            expect(screen.queryByText("Auto activé")).toBeNull();
             expect(screen.getByText("the page")).toBeTruthy();
             view.unmount();
         }
@@ -106,18 +106,18 @@ describe("the title bar", () => {
 
     it("says what auto-save does, and follows it", async () => {
         const { change, stop, view } = await open("/dashboard");
-        expect(screen.getByText("Auto-save on")).toBeTruthy();
+        expect(screen.getByText("Auto activé")).toBeTruthy();
         change({ pausedUntil: PAUSE_END });
-        expect(screen.getByText("Paused until 17:42")).toBeTruthy();
+        expect(screen.getByText("En pause jusqu’à 17:42")).toBeTruthy();
         view.unmount();
         expect(stop).toHaveBeenCalled();
     });
 
     it("says nothing of auto-save while it isn't known", async () => {
         const { change } = await open("/local", null);
-        expect(screen.queryByText("Auto-save on")).toBeNull();
+        expect(screen.queryByText("Auto activé")).toBeNull();
         change({ pausedUntil: null });
-        expect(screen.getByText("Auto-save on")).toBeTruthy();
+        expect(screen.getByText("Auto activé")).toBeTruthy();
     });
 
     it("tells the window the theme shown, also when the page forces it", async () => {
@@ -141,46 +141,45 @@ describe("the auto-save panel", () => {
         const cards = [card("Club Edit", 8, "2025-01-01T10:00:00Z"), card("Night Drive", 16, new Date().toISOString()), card("Old Beat", null, "2024-01-01T10:00:00Z")];
         window.stemhub.projects = { ...window.stemhub.projects, act: ask, read: async () => ({ cards, elsewhere: [], files: [], waiting: [], messages: {}, folders, isChecked: true, problem: null }) };
         const { change } = await open("/dashboard");
-        await click("Auto-save on");
-        const panel = within(screen.getByRole("region", { name: "Auto-save" }));
-        expect(panel.getByText("Night Drive · v16")).toBeTruthy();
-        expect(panel.getByText("just now")).toBeTruthy();
-        expect(panel.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["~/A1 project", "~/B0 projects"]);
-        await click("Add folder");
+        await click("Auto activé");
+        const panel = within(screen.getByRole("region", { name: "Enregistrement auto" }));
+        expect(panel.getByText("Dernière : Night Drive · v16 · à l’instant")).toBeTruthy();
+        expect(panel.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["~/A1 projet", "~/B0 projet"]);
+        await click("Ajouter un dossier");
         expect(ask).toHaveBeenCalledExactlyOnceWith({ type: "add_folder" });
-        const pause = () => panel.getByRole("switch", { name: "Pause for 1 hour" });
+        const pause = () => panel.getByRole("switch", { name: "Pause d’une heure" });
         fireEvent.click(pause());
         expect(window.stemhub.frame.pause).toHaveBeenLastCalledWith(true);
         change({ pausedUntil: PAUSE_END });
         expect(pause().getAttribute("aria-checked")).toBe("true");
-        expect(panel.getByText(/What you save meanwhile/)).toBeTruthy();
+        expect(panel.getByText(/Ce que tu sauvegardes d’ici là/)).toBeTruthy();
         fireEvent.click(pause());
         expect(window.stemhub.frame.pause).toHaveBeenLastCalledWith(false);
         fireEvent.keyDown(document, { key: "Escape" });
-        expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
+        expect(screen.queryByRole("region", { name: "Enregistrement auto" })).toBeNull();
         // Tab goes out of it.
         change({ pausedUntil: null });
-        await click("Auto-save on");
+        await click("Auto activé");
         fireEvent.focusIn(mode("Local"));
-        expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
+        expect(screen.queryByRole("region", { name: "Enregistrement auto" })).toBeNull();
     });
 
     it("tells what isn't on StemHub yet, and leads to the settings", async () => {
         const waiting = ["a", "b"].map((versionId) => ({ versionId, projectId: "p", branchId: "b", message: null, savedAt: "", dawName: "", fileName: "" }));
         window.stemhub.projects = { ...window.stemhub.projects, read: async () => ({ cards: [], elsewhere: [], files: [], waiting, messages: {}, folders: [], isChecked: true, problem: "Can't reach the StemHub server." }) };
         const { where } = await open("/dashboard");
-        await click("Auto-save on");
-        expect(screen.getByText("2 versions, safe on this computer. Can't reach the StemHub server.")).toBeTruthy();
-        await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Settings" })));
+        await click("Auto activé");
+        expect(screen.getByText("2 versions en sécurité sur cet ordinateur. Can't reach the StemHub server.")).toBeTruthy();
+        await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Réglages" })));
         expect(where()).toBe("/local/settings");
-        expect(screen.queryByRole("region", { name: "Auto-save" })).toBeNull();
+        expect(screen.queryByRole("region", { name: "Enregistrement auto" })).toBeNull();
     });
 
     it("has no last save yet", async () => {
         await open("/local");
-        await click("Auto-save on");
-        expect(screen.queryByText("Last save")).toBeNull();
-        expect(screen.getByRole("switch")).toBeTruthy();
+        await click("Auto activé");
+        expect(screen.queryByText(/Dernière/)).toBeNull();
+        expect(screen.getAllByRole("switch")).toHaveLength(2);
     });
 });
 
@@ -200,32 +199,32 @@ describe("the account", () => {
     it("is there offline too: the theme and Log out", async () => {
         vi.mocked(apiFetch).mockRejectedValue(new Error("offline"));
         await open("/local");
-        await click("Account");
-        expect(screen.getByText("Log out")).toBeTruthy();
+        await click("Compte");
+        expect(screen.getByText("Se déconnecter")).toBeTruthy();
     });
 
     it("opens from the title bar in Local mode, and closes on Escape or a click elsewhere", async () => {
         await open("/local");
-        await click("Account: Maya");
-        expect(screen.getByText("Log out")).toBeTruthy();
-        fireEvent.pointerDown(screen.getByText("Log out"));
-        expect(screen.getByText("Log out")).toBeTruthy();
+        await click("Compte : Maya");
+        expect(screen.getByText("Se déconnecter")).toBeTruthy();
+        fireEvent.pointerDown(screen.getByText("Se déconnecter"));
+        expect(screen.getByText("Se déconnecter")).toBeTruthy();
         fireEvent.keyDown(document, { key: "a" });
         fireEvent.keyDown(document, { key: "Escape" });
-        expect(screen.queryByText("Log out")).toBeNull();
-        expect(document.activeElement).toBe(mode("Account: Maya"));
-        await click("Account: Maya");
+        expect(screen.queryByText("Se déconnecter")).toBeNull();
+        expect(document.activeElement).toBe(mode("Compte : Maya"));
+        await click("Compte : Maya");
         fireEvent.pointerDown(screen.getByText("the page"));
-        expect(screen.queryByText("Log out")).toBeNull();
+        expect(screen.queryByText("Se déconnecter")).toBeNull();
     });
 
     it("leads to the profile, in Web mode", async () => {
         const { where } = await open("/local");
-        await click("Account: Maya");
-        await act(async () => void fireEvent.click(screen.getByText("Profile")));
+        await click("Compte : Maya");
+        await act(async () => void fireEvent.click(screen.getByText("Profil")));
         expect(where()).toBe("/dashboard/profile");
         // the website's own bar has it there
-        expect(screen.queryByRole("button", { name: /Account/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /Compte/ })).toBeNull();
     });
 });
 
@@ -233,29 +232,29 @@ describe("the steps of the first launch", () => {
     const isSetUp = (isSetUp: boolean) => {
         window.stemhub.settings.read = async () => ({ afterSave: "box", opensAtLogin: null, isSetUp, appVersion: "1.0.0" });
     };
-    const steps = () => within(screen.getByRole("list", { name: "First launch" })).getAllByRole("listitem");
+    const steps = () => within(screen.getByRole("list", { name: "Premier lancement" })).getAllByRole("listitem");
     const current = () => steps().find((step) => step.getAttribute("aria-current") === "step")?.textContent;
 
     it("take the place of the switch and of auto-save", async () => {
         isSetUp(false);
         const { goTo } = await open("/register");
-        expect(current()).toBe("1 Sign in");
+        expect(current()).toBe("1Connexion");
         expect(within(steps()[0]!).queryByRole("img")).toBeNull();
         await goTo("/local/setup");
-        expect(current()).toBe("2 Your projects");
-        expect(within(steps()[0]!).getByRole("img", { name: "Done:" })).toBeTruthy();
+        expect(current()).toBe("2Tes projets");
+        expect(within(steps()[0]!).getByRole("img", { name: "Terminé :" })).toBeTruthy();
         expect(screen.queryByRole("group", { name: "Mode" })).toBeNull();
-        expect(screen.queryByText("Auto-save on")).toBeNull();
+        expect(screen.queryByText("Auto activé")).toBeNull();
         await goTo("/local/setup/after-save");
-        expect(current()).toBe("3 After each save");
+        expect(current()).toBe("3Après chaque sauvegarde");
         await goTo("/local");
-        expect(screen.queryByRole("list", { name: "First launch" })).toBeNull();
+        expect(screen.queryByRole("list", { name: "Premier lancement" })).toBeNull();
         expect(mode("Local")).toBeTruthy();
     });
 
     it("don't show when signing in again later", async () => {
         isSetUp(true);
         await open("/login");
-        expect(screen.queryByRole("list", { name: "First launch" })).toBeNull();
+        expect(screen.queryByRole("list", { name: "Premier lancement" })).toBeNull();
     });
 });
