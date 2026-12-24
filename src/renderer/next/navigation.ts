@@ -2,6 +2,7 @@
 // hooks the frontend uses, on top of React Router.
 import { useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams as useRouterSearchParams } from "react-router";
+import { HOMES, isSignInPath } from "../modes";
 
 interface NavigateOptions {
     /** Next.js scrolls to the top after a navigation unless this is false. */
@@ -20,10 +21,12 @@ export interface AppRouterInstance {
 
 export function useRouter(): AppRouterInstance {
     const navigate = useNavigate();
+    const isSigningIn = isSignInPath(useLocation().pathname);
     return useMemo(
         () => ({
             push: (href, options) => {
-                navigate(href);
+                // the website opens its own home once signed in
+                navigate(isSigningIn && href === HOMES.web ? HOMES.local : href);
                 if (options?.scroll !== false) window.scrollTo(0, 0);
             },
             replace: (href, options) => {
@@ -34,7 +37,7 @@ export function useRouter(): AppRouterInstance {
             refresh: () => {},
             prefetch: () => {},
         }),
-        [navigate],
+        [navigate, isSigningIn],
     );
 }
 

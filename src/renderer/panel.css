@@ -1,0 +1,5 @@
+/* Only the panel shows: its window is transparent. */
+body {
+    background: transparent;
+    overflow: hidden;
+}

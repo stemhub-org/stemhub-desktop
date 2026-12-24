@@ -5,10 +5,17 @@ import { rendererAliases, rendererDedupe, rendererDefine } from "./renderer.conf
 export default defineConfig({
     plugins: [react()],
     resolve: { alias: rendererAliases, dedupe: rendererDedupe },
-    define: rendererDefine({}),
+    define: rendererDefine({}, "test"),
     test: {
         environment: "jsdom",
         setupFiles: ["./vitest.setup.ts"],
-        include: ["src/**/*.test.{ts,tsx}"],
+        include: ["src/**/*.test.{ts,tsx}", "*.test.ts", "scripts/*.test.ts"],
+        coverage: {
+            include: ["src/**/*.{ts,tsx}"],
+            // Entry files: they only plug the others into Electron and the page.
+            exclude: ["src/main/index.ts", "src/main/config.ts", "src/renderer/main.tsx"],
+            reporter: ["text"],
+            thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
+        },
     },
 });

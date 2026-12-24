@@ -1,0 +1,106 @@
+name: installers
+
+# Started by hand (Actions > installers > Run workflow), by a version tag (v1.2.3), or by a
+# change to how the installers are made: those are tried, not kept.
+on:
+  pull_request:
+    paths:
+      - "electron-builder.config.ts"
+      - "electron.vite.config.ts"
+      - "package-lock.json"
+      - "build/**"
+      - "scripts/**"
+      - ".github/workflows/installers.yml"
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Not on macOS for a pull request, as in checks.yml.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["macos-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      IS_SIGNED: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && 'true' || 'false' }}
+
+    steps:
+      - name: Checkout, with the Stemhub submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: stemhub/frontend/.nvmrc
+          cache: npm
+
+      - name: Check that the tag is this version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Repository settings > Secrets and variables > Actions (README.md, "Installers").
+      - name: Build the installer
+        run: npm run package
+        env:
+          STEMHUB_API_URL: ${{ vars.STEMHUB_API_URL || (github.event_name == 'pull_request' && 'http://localhost:8000' || '') }}
+          STEMHUB_SITE_URL: ${{ vars.STEMHUB_SITE_URL }}
+          # Without it, electron-builder leaves the app of a pull request without even a seal.
+          CSC_FOR_PULL_REQUEST: "true"
+          # Only macOS is signed for now, only once these exist, and only what is kept.
+          CSC_LINK: ${{ env.IS_SIGNED == 'true' && secrets.MAC_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ env.IS_SIGNED == 'true' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ env.IS_SIGNED == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.IS_SIGNED == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.IS_SIGNED == 'true' && secrets.APPLE_TEAM_ID || '' }}
+
+      - name: Install it and open the app
+        run: node scripts/tryInstaller.ts
+        env:
+          IS_SIGNED: ${{ env.IS_SIGNED == 'true' && secrets.MAC_CERTIFICATE != '' }}
+
+      - name: Keep the installer
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.zip
+            dist/*.blockmap
+            dist/latest*.yml
+          if-no-files-found: error
+
+  # The apps already installed only see it once someone publishes it, on GitHub.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Take both installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: dist
+
+      - name: Prepare the release
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "StemHub $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
