@@ -33,9 +33,9 @@ export interface ImportOptions {
     signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects"> }>;
 }
 
-/** Adds the files the app doesn't know yet, from the projects of the user signed in. */
+/** Adds the files the app doesn't know yet, but for those the user took off the list, from the projects of the user signed in. */
 export async function importPluginRecord({ record, workingCopies, signedIn }: ImportOptions): Promise<void> {
-    const unknown = (await readEntries(record)).filter(({ file }) => workingCopies.find(file) === null);
+    const unknown = (await readEntries(record)).filter(({ file }) => workingCopies.find(file) === null && !workingCopies.wasRemoved(file));
     if (unknown.length === 0) return;
     const { account, api } = await signedIn();
     // The plugin doesn't say who saved: another user's files wait for their sign-in.

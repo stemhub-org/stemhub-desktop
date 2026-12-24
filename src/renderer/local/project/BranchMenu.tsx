@@ -1,7 +1,7 @@
 import { useId } from "react";
-import { ChevronDown, GitBranch, Plus } from "lucide-react";
+import { ChevronDown, GitBranch, Plus, Trash2 } from "lucide-react";
 import { buttonClasses } from "@/components/ui/Button";
-import { branchDisplayName } from "@/lib/branchName";
+import { branchDisplayName, MAIN_BRANCH } from "@/lib/branchName";
 import { cn } from "@/lib/utils";
 import { usePopover } from "../../usePopover";
 
@@ -15,10 +15,12 @@ interface Props {
     onNew: (() => void) | null;
     /** "Une fois V3 sur StemHub.", or null. */
     whyNotNew: string | null;
+    /** Never for main. null: not for this user. */
+    onDelete: ((branchId: string) => void) | null;
 }
 
 /** The branch shown, to look at another one or make one. */
-export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew }: Props) {
+export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew, onDelete }: Props) {
     const { isOpen, setIsOpen, root, button } = usePopover();
     const whyId = useId();
     const close = (then: () => void) => {
@@ -44,13 +46,13 @@ export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew }: 
                 <div className="floating under-button absolute top-[calc(100%+0.5rem)] right-0 z-20 w-max max-w-72 min-w-full overflow-hidden">
                     <ul aria-label="Variantes" className="max-h-80 overflow-y-auto p-1.5">
                         {branches.map(({ id, name }) => (
-                            <li key={id}>
+                            <li key={id} className="flex items-center">
                                 <button
                                     type="button"
                                     aria-current={id === shown.id ? "true" : undefined}
                                     onClick={() => close(() => onPick(id))}
                                     className={cn(
-                                        "flex h-10 w-full items-center gap-2.5 rounded-[11px]! px-3 text-left text-sm hover:bg-background-secondary focus-visible:-outline-offset-2!",
+                                        "flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-[11px]! px-3 text-left text-sm hover:bg-background-secondary focus-visible:-outline-offset-2!",
                                         id === shown.id ? "bg-background-tertiary font-semibold" : "text-foreground-muted hover:text-foreground",
                                     )}
                                 >
@@ -59,6 +61,17 @@ export function BranchMenu({ branches, shown, here, onPick, onNew, whyNotNew }: 
                                     {" "}
                                     {here.has(id) && <span className="ml-auto shrink-0 pl-3 text-xs font-normal text-foreground-muted">Sur cet ordinateur</span>}
                                 </button>
+                                {onDelete && name !== MAIN_BRANCH && (
+                                    <button
+                                        type="button"
+                                        aria-label={`Supprimer la variante ${name}`}
+                                        title="Supprimer la variante"
+                                        onClick={() => close(() => onDelete(id))}
+                                        className="flex size-10 shrink-0 items-center justify-center rounded-[11px]! text-foreground-muted hover:text-signal-text focus-visible:-outline-offset-2!"
+                                    >
+                                        <Trash2 size={14} aria-hidden="true" />
+                                    </button>
+                                )}
                             </li>
                         ))}
                     </ul>

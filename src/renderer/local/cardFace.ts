@@ -36,6 +36,10 @@ const DISCARD = {
 const plain = (led: LedStatus, label: string, more: Partial<CardFace> = {}): CardFace => ({ led, label, tone: "plain", text: null, buttons: [], ...more });
 const alert = (label: string, more: Partial<CardFace>): CardFace => plain("failed", label, { tone: "alert", ...more });
 
+/** Of versions that are only here. */
+const lostText = (unsent: number) =>
+    unsent === 0 ? "" : unsent === 1 ? " La version qui n’a pas pu être envoyée n’est que sur cet ordinateur : elle sera supprimée." : ` Les ${unsent} versions qui n’ont pas pu être envoyées ne sont que sur cet ordinateur : elles seront supprimées.`;
+
 const unsentText = (count: number) => (count === 0 ? "" : count === 1 ? " Ta dernière version n’a pas pu être envoyée." : ` Tes ${count} dernières versions n’ont pas pu être envoyées.`);
 
 const newProject = (file: string, unsent: number): CardButton => ({
@@ -45,11 +49,23 @@ const newProject = (file: string, unsent: number): CardButton => ({
     ...(unsent > 0 && {
         confirm: {
             title: "En faire un nouveau projet ?",
-            text: `Sa première version sera le projet tel qu’il est maintenant. ${unsent === 1 ? "La version qui n’a pas pu être envoyée n’est que sur cet ordinateur : elle sera supprimée." : `Les ${unsent} versions qui n’ont pas pu être envoyées ne sont que sur cet ordinateur : elles seront supprimées.`}`,
+            text: `Sa première version sera le projet tel qu’il est maintenant.${lostText(unsent)}`,
             button: "Créer le projet",
             cancel: "Annuler",
         },
     }),
+});
+
+const removeGone = (projectId: string, unsent: number): CardButton => ({
+    label: "Retirer de la liste",
+    action: { type: "remove_project", projectId, unsent },
+    variant: "ghost",
+    confirm: {
+        title: "Retirer ce projet de la liste ?",
+        text: `Tes fichiers restent sur cet ordinateur. Si tu les sauvegardes encore, StemHub peut en refaire un projet.${lostText(unsent)}`,
+        button: "Retirer",
+        cancel: "Annuler",
+    },
 });
 
 export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isChecked: boolean): CardFace {
@@ -64,7 +80,7 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
         case "missing":
             return alert("Fichier projet introuvable", {
                 text: state.drive === null ? `Il n’est plus dans ${state.folder}.` : `Était sur le disque « ${state.drive} », non branché.`,
-                buttons: [{ label: "Localiser", action: { type: "locate", file }, variant: "secondary" }, ...forProject("restore", "Restaurer la dernière", "ghost")],
+                buttons: [{ label: "Localiser", action: { type: "locate", file }, variant: "secondary" }, ...forProject("restore", "Restaurer la dernière", "ghost"), ...(projectId === null ? [] : [{ label: "Retirer de la liste", action: { type: "remove_project", projectId, unsent: 0 }, variant: "ghost" } as const])],
             });
         case "unsure": {
             const answer = (id: string | null, label: string, variant: CardButton["variant"]): CardButton => ({ label, action: { type: "answer", file, projectId: id }, variant });
@@ -102,7 +118,7 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
             // The project itself, when nothing else of it is here.
             return plain("idle", "Copie à écouter", { text: "StemHub n’en enregistre aucune version.", buttons: [...(id === projectId ? forProject("restore", "Restaurer ici") : []), ...open] });
         case "gone":
-            return alert("N’est plus sur StemHub", { text: `Il a été supprimé, ou tu n’y as plus accès. Ton fichier reste sur cet ordinateur.${unsentText(state.unsent)}`, buttons: [newProject(file, state.unsent), ...open] });
+            return alert("N’est plus sur StemHub", { text: `Il a été supprimé, ou tu n’y as plus accès. Ton fichier reste sur cet ordinateur.${unsentText(state.unsent)}`, buttons: [...(state.isFollowed ? [newProject(file, state.unsent)] : []), ...(projectId === null ? [] : [removeGone(projectId, state.unsent)]), ...open] });
         case "own_branch":
             return plain("active", "Sur sa propre variante", {
                 tone: "new",

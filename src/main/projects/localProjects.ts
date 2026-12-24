@@ -12,6 +12,7 @@ import type { QueuedSave, SaveQueue, Sent } from "../saves";
 import type { VersionNames } from "../versionNames";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
 import { startBranch } from "./branches";
+import { deleteBranch } from "./deleteBranch";
 import { describeFound, lookForProjects, type Found } from "./foundFiles";
 import { NewProjects } from "./newProject";
 import { presenceOf, type Presence } from "./presence";
@@ -32,11 +33,11 @@ export interface Dialogs {
 
 export interface LocalProjectsOptions extends Pick<ProjectRestoresOptions, "restore" | "applications"> {
     workingCopies: WorkingCopies;
-    queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject">;
+    queue: Pick<SaveQueue, "list" | "save" | "approve" | "retry" | "discard" | "moveToBranch" | "moveToProject" | "removeProject">;
     autoSave: Pick<AutoSave, "list" | "answer" | "saved" | "send" | "dismiss" | "dropGone" | "isOthers">;
     names: Pick<VersionNames, "numberOf" | "knownNumber">;
     folders: WatchedFolders;
-    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
+    signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listProjects" | "createProject" | "listBranches" | "listVersions" | "listActivity" | "getVersion" | "createBranch" | "deleteBranch" | "listPullRequests" | "createPullRequest" | "acceptPullRequest" | "closePullRequest"> }>;
     knownAccount: () => string | null;
     setMessage: (versionId: string, message: string | null) => Promise<void>;
     /** Looks at the folders to follow again. */
@@ -176,6 +177,8 @@ export class LocalProjects {
                 return this.startBranch(action);
             case "replace_main":
                 return this.replaceMain(action);
+            case "delete_branch":
+                return this.deleteBranch(action.projectId, action.branchId);
             case "choose_restore_folder": {
                 const account = this.account();
                 const folder = await dialogs.chooseFolder("restore");
@@ -197,6 +200,10 @@ export class LocalProjects {
                 return this.seenOwnBranch(action.projectId);
             case "new_project":
                 return this.newProject(action.file, action.unsent);
+            case "remove_project":
+                return this.removeProject(action.projectId, action.unsent);
+            case "remove_file":
+                return this.removeFile(action.file);
             case "approve":
             case "retry":
                 if (this.isMine(action.versionId)) await queue[action.type](action.versionId);
@@ -248,6 +255,28 @@ export class LocalProjects {
         const { signedIn, queue } = this.options;
         const { account, api } = await signedIn();
         await replaceMain(asked, account, this.copiesOf(account), api, queue).finally(() => this.refresh());
+    }
+
+    private async deleteBranch(projectId: string, branchId: string): Promise<void> {
+        const { signedIn, queue } = this.options;
+        const { api } = await signedIn();
+        await deleteBranch(projectId, branchId, api, queue).finally(() => this.refresh());
+    }
+
+    private async removeProject(projectId: string, unsent: number): Promise<void> {
+        const { queue, watch } = this.options;
+        if (!(await queue.removeProject({ account: this.account(), projectId, unsent }))) throw new Refused("Ce projet a encore des versions à envoyer : elles seraient perdues. Réessaie plus tard.");
+        watch();
+    }
+
+    private async removeFile(file: string): Promise<void> {
+        const { queue, workingCopies, watch } = this.options;
+        const copy = this.copyOf(file);
+        if (await this.isThere(copy.file)) throw new Refused(`${basename(file)} est de nouveau là.`);
+        const key = pathKey(copy.file);
+        if (queue.list().some(({ save }) => pathKey(save.project_file) === key)) throw new Refused(`${basename(file)} a encore des versions à envoyer. Réessaie une fois envoyées.`);
+        await workingCopies.remove((other) => pathKey(other.file) === key);
+        watch();
     }
 
     private async seenOwnBranch(projectId: string): Promise<void> {

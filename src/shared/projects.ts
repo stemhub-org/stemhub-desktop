@@ -21,7 +21,8 @@ export const PROJECTS_CHANNELS = {
  * - stopped: the user wants no more versions of it
  * - restored_copy: a version brought back next to the project
  * - listen_only: a version brought back just to listen to it; no versions are made of it
- * - gone: StemHub no longer has it, or not for this user. `unsent`: how many versions were still to be sent
+ * - gone: StemHub no longer has it, or not for this user. `unsent`: how many versions were still to be sent.
+ *   `isFollowed`: whether versions were made of it
  * - own_branch: its last saves went on a branch of their own (`name`), since the one they were meant for (`from`) had later versions
  * - branch_gone: the branch it was on was deleted; its next version makes a new one
  * - unchecked: StemHub wasn't reached
@@ -40,7 +41,7 @@ export type ProjectState =
     | { kind: "sending"; versionId: string; done: number; total: number }
     | { kind: "waiting"; problem: string | null }
     | { kind: "newer"; author: string | null; isMine: boolean }
-    | { kind: "gone"; unsent: number }
+    | { kind: "gone"; unsent: number; isFollowed: boolean }
     | { kind: "own_branch"; name: string; from: string; fromId: string }
     | { kind: "stopped" | "restored_copy" | "listen_only" | "branch_gone" | "unchecked" | "empty" | "new_project" | "up_to_date" };
 
@@ -196,6 +197,8 @@ export type ProjectAction =
     /** From the version this file holds. Its next saves go there; it stays where it is. */
     | { type: "new_branch"; file: string; versionId: string; name: string }
     | ({ type: "replace_main" } & ReplaceMain)
+    /** With its versions, for everyone. Never main. */
+    | { type: "delete_branch"; projectId: string; branchId: string }
     /** Asks in which folder the project's versions are to be restored. */
     | { type: "choose_restore_folder"; projectId: string }
     /** null: no message. */
@@ -205,6 +208,10 @@ export type ProjectAction =
     | { type: "seen_own_branch"; projectId: string }
     /** StemHub no longer has this file's project: makes a new one, from the file as it is now. `unsent`: how many versions the user knows they lose. */
     | { type: "new_project"; file: string; unsent: number }
+    /** Takes the project's files off the list; they stay where they are. `unsent`: how many versions the user knows they lose. */
+    | { type: "remove_project"; projectId: string; unsent: number }
+    /** Takes one that isn't there off the list. */
+    | { type: "remove_file"; file: string }
     | { type: "approve" | "retry" | "discard"; versionId: string }
     /** null: a new project. */
     | { type: "answer"; file: string; projectId: string | null }

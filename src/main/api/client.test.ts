@@ -199,6 +199,18 @@ describe("history", () => {
     });
 });
 
+describe("a branch", () => {
+    it("is deleted, though the server answers nothing", async () => {
+        const asked: string[] = [];
+        const url = await serve(({ method, url: path }, response) => {
+            asked.push(`${method} ${path}`);
+            response.writeHead(204).end();
+        });
+        await expect(clientFor(url).deleteBranch(BRANCH)).resolves.toBeUndefined();
+        expect(asked).toEqual([`DELETE /branches/${BRANCH}`]);
+    });
+});
+
 describe("activity", () => {
     it("is read newest first, whatever types the server adds", async () => {
         const branch = { id: BRANCH, name: "main", is_deleted: false };

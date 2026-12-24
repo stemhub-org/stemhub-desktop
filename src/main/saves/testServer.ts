@@ -99,6 +99,9 @@ export function fakeServer() {
             proposals.set(id, closed);
             return closed;
         }),
+        deleteBranch: vi.fn(async (id: string) => {
+            if (!branches.delete(id)) throw new ApiError("refused", "Branch not found", { status: 404 });
+        }),
         createBranch: vi.fn(async (project: string, name: string, start: string | null) => {
             if (start !== null && !versions.has(start)) throw new ApiError("refused", "no such start", { status: 400 });
             const id = randomUUID();

@@ -4,7 +4,6 @@ import { ExternalLink } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { Zoom } from "@/app/projects/history/arrangement";
 import { ArrangementView, type HistoryLane, type HistoryVersion } from "@/app/projects/history/components/ArrangementView";
-import { BranchVersions } from "@/app/projects/history/components/BranchVersions";
 import { useToast } from "@/components/ToastProvider";
 import { Button } from "@/components/ui/Button";
 import { ChoiceChips } from "@/components/ui/ChoiceChips";
@@ -17,7 +16,7 @@ import { plural } from "@/lib/format";
 import { useCurrentUser } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { LocalProjects, ProjectCard, ProjectFile, ProjectState } from "../../../shared/projects";
-import { projectPath } from "../../modes";
+import { HOMES, projectPath } from "../../modes";
 import { faceOf } from "../cardFace";
 import { NotUpToDate } from "../NotUpToDate";
 import { ActionButton, StateBody } from "../StateBody";
@@ -25,15 +24,18 @@ import { ask, useAct, type Act } from "../useAct";
 import { useLocalProjects } from "../useLocalProjects";
 import { WithSidebar } from "../WithSidebar";
 import { BranchMenu } from "./BranchMenu";
+import { DeleteBranchDialog } from "./DeleteBranchDialog";
 import { FilesHere } from "./FilesHere";
 import { fileHolding, fileOn, fileToMove, isWorkedOn } from "./files";
 import { inText } from "../../../shared/branches";
-import { isStartGone, labelOf, lastOn, selectionOf, type Selection } from "./lanes";
+import { isStartGone, labelOf, lastOn, mainLaneOf, selectionOf, type Selection } from "./lanes";
 import { NewBranchDialog } from "./NewBranchDialog";
 import { ReplaceMain } from "./ReplaceMain";
 import { RestoreDialog, type RestoreFor } from "./RestoreDialog";
 import { useProjectHistory, type ProjectHistory } from "./useProjectHistory";
+import { useProjectRole } from "./useProjectRole";
 import { VersionDetail } from "./VersionDetail";
+import { VersionList } from "./VersionList";
 import { WaitingVersions } from "./WaitingVersions";
 
 const ZOOMS = [
@@ -87,6 +89,11 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
         if (file) setBranching({ file, version });
         else askRestore("new_branch", "version", id);
     };
+    const { data: me } = useCurrentUser();
+    const isMine = ({ entry }: HistoryVersion) => me !== undefined && entry.version.author?.id === me.id;
+    const isOwner = useProjectRole(projectId) === "owner";
+    const [deletedId, setDeletedId] = useState<string | null>(null);
+    const deleted = lanes.find(({ branch }) => branch.id === deletedId);
     // As from the menu. Left in the address, it would open by itself at the end.
     const isRefused = asked.has("restore") && restoring !== null;
     const { error: tell } = useToast();
@@ -95,7 +102,7 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
         tell("Ce projet est déjà en cours de restauration. Attends la fin, ou annule-la.");
         setAsked((now) => without(now, "restore"), { replace: true });
     }, [isRefused, tell, setAsked]);
-    useFollowedFile(projectId, card?.file ?? null, projects.files);
+    useFollowedFile(projectId, card?.file ?? null, projects.files, elsewhere !== null);
     const name = history.name ?? card?.name ?? elsewhere?.name ?? "Projet";
     const problem = projects.problem ?? (history.lanes !== null && history.error ? errorMessage(history.error) : null);
 
@@ -112,6 +119,7 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                             onPick={(id) => pick("branch", id)}
                             onNew={isReady(base) ? () => startBranch(base, selection.lane.branch.id) : null}
                             whyNotNew={base && whyNot(base)}
+                            onDelete={isOwner ? setDeletedId : null}
                         />
                         <OpenButton selection={selection} files={files} act={act} />
                         {isReady(last) && isWorkedOn(files) && !fileOn(files, selection.lane.branch.id) && (
@@ -137,11 +145,29 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
             <Notice state={restoring ?? card?.state ?? null} projectId={projectId} card={card} isChecked={projects.isChecked} act={act} onBranch={(id) => (lanes.some(({ branch }) => branch.id === id) ? () => pick("branch", id) : null)} />
             <History history={history} projectId={projectId} selection={selection} onPick={(id) => pick("version", id)} />
             <WaitingVersions versions={waiting} isShown={history.lanes === null} />
-            <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_372px]">
-                <div className="min-w-0">{selection && <Selected history={history} selection={selection} files={files} onWriting={(id) => pick("version", id)} onRestore={isReady(shownVersion) ? (id) => askRestore("version", "version", id) : null} />}</div>
+            <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(340px,36%)]">
+                <div className="min-w-0">
+                    {selection?.lane.versions && shownVersion && (
+                        <VersionList
+                            branchName={selection.lane.branch.name}
+                            versions={selection.lane.versions}
+                            selectedId={shownVersion.entry.version.id}
+                            isMine={isMine}
+                            onSelect={(id) => pick("version", id)}
+                            onMessage={(versionId, message) => ask({ type: "set_message", versionId, message })}
+                        />
+                    )}
+                    {selection && !shownVersion && <NoVersion lanes={lanes} lane={selection.lane} files={files} />}
+                </div>
                 <div className="flex min-w-0 flex-col gap-5">
-                    {selection?.lane.versions && selection.version && (
-                        <BranchVersions branchName={selection.lane.branch.name} versions={selection.lane.versions} selectedId={selection.version.entry.version.id} onSelect={(id) => pick("version", id)} />
+                    {selection && shownVersion && (
+                        <VersionDetail
+                            version={shownVersion}
+                            branchName={selection.lane.branch.name}
+                            comparedTo={labelOf(lanes, shownVersion.entry.compared_to_version_id, selection.lane.branch.id)}
+                            isMine={isMine(shownVersion)}
+                            onRestore={isReady(shownVersion) && !fileToOpen(selection, files) ? () => askRestore("version", "version", shownVersion.entry.version.id) : null}
+                        />
                     )}
                     <FilesHere projectId={projectId} files={files} versionOf={(id) => labelOf(lanes, id)} nextOn={(file) => nextOn(lanes, file)} act={act} />
                 </div>
@@ -158,6 +184,20 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
                     branchNames={lanes.map(({ branch }) => branch.name)}
                     act={act}
                     onClose={() => setAsked((now) => without(now, "restore"), { replace: true })}
+                />
+            )}
+            {deleted && (
+                <DeleteBranchDialog
+                    projectId={projectId}
+                    lane={deleted}
+                    files={files}
+                    onClose={() => setDeletedId(null)}
+                    onDone={() => {
+                        setDeletedId(null);
+                        const main = mainLaneOf(lanes);
+                        if (main && selection?.lane === deleted) pick("branch", main.branch.id);
+                        history.refresh();
+                    }}
                 />
             )}
             {branching && (
@@ -180,8 +220,8 @@ function Project({ projectId, projects }: { projectId: string; projects: LocalPr
     );
 }
 
-/** The project is made anew: the page goes with its file. */
-function useFollowedFile(projectId: string, current: string | null, files: readonly ProjectFile[]): void {
+/** The project is made anew: the page goes with its file. Taken off the list, there is nothing left to show, unless StemHub has it. */
+function useFollowedFile(projectId: string, current: string | null, files: readonly ProjectFile[], isElsewhere: boolean): void {
     const navigate = useNavigate();
     /** The one it had here, as last seen. */
     const last = useRef<string | null>(null);
@@ -190,9 +230,11 @@ function useFollowedFile(projectId: string, current: string | null, files: reado
             last.current = current;
             return;
         }
-        const next = last.current === null ? undefined : files.find(({ file }) => file === last.current);
+        if (last.current === null) return;
+        const next = files.find(({ file }) => file === last.current);
         if (next) void navigate(projectPath(next.projectId), { replace: true });
-    }, [projectId, current, files, navigate]);
+        else if (!isElsewhere) void navigate(HOMES.local, { replace: true });
+    }, [projectId, current, files, isElsewhere, navigate]);
 }
 
 const without = (asked: URLSearchParams, name: string) => new URLSearchParams([...asked].filter(([key]) => key !== name));
@@ -219,10 +261,16 @@ interface OpenProps {
     act: Act;
 }
 
-/** Opens the file that goes on with the version shown on its branch, or that will make the first of its branch. Without one, a version has to be restored. */
-function OpenButton({ selection: { lane, version }, files, act }: OpenProps) {
+/** The file that goes on with the version shown on its branch, or that will make the first of its branch. */
+function fileToOpen({ lane, version }: Selection, files: readonly ProjectFile[]): ProjectFile | null {
     const here = version ? fileHolding(files, version.entry.version.id, lane.branch.id) : lane.versions && fileOn(files, lane.branch.id);
-    if (!here?.dawName) return null;
+    return here?.dawName ? here : null;
+}
+
+/** Without a file to open, a version has to be restored. */
+function OpenButton({ selection, files, act }: OpenProps) {
+    const here = fileToOpen(selection, files);
+    if (!here) return null;
     return <ActionButton key={here.file} button={{ label: `Ouvrir dans ${here.dawName}`, icon: <ExternalLink size={16} aria-hidden="true" />, action: { type: "open", file: here.file }, variant: "primary", size: "md" }} act={act} />;
 }
 
@@ -282,41 +330,14 @@ function History({ history: { lanes, error, retry }, projectId, selection, onPic
     );
 }
 
-interface SelectedProps {
-    history: ProjectHistory;
-    selection: Selection;
-    files: readonly ProjectFile[];
-    onWriting: (versionId: string) => void;
-    /** null: the version can't be brought back now. */
-    onRestore: ((versionId: string) => void) | null;
-}
-
-function Selected({ history: { lanes }, selection: { lane, version }, files, onWriting, onRestore }: SelectedProps) {
-    const { data: me } = useCurrentUser();
-    const { branch, versions } = lane;
-    if (!version) {
-        // While it loads, or nothing at all is saved, the arrangement says so.
-        if (!versions || lanes!.every((other) => !other.versions?.length)) return null;
-        const isOn = fileOn(files, branch.id) !== undefined;
-        return (
-            <p className="card px-6 py-5 text-sm text-foreground-muted">
-                Pas encore de version sur {inText(branch.name)}.{isOn && " Ta prochaine sauvegarde crée la première."}
-                {!isOn && isStartGone(lanes!, lane) && " La version dont elle part a été supprimée avec sa variante."}
-            </p>
-        );
-    }
-    const { version: saved, compared_to_version_id: comparedTo } = version.entry;
+/** While it loads, or when nothing at all is saved, the arrangement says so. */
+function NoVersion({ lanes, lane, files }: { lanes: readonly HistoryLane[]; lane: HistoryLane; files: readonly ProjectFile[] }) {
+    if (!lane.versions || lanes.every(({ versions }) => !versions?.length)) return null;
+    const isOn = fileOn(files, lane.branch.id) !== undefined;
     return (
-        <VersionDetail
-            key={saved.id}
-            version={version}
-            branchName={branch.name}
-            comparedTo={labelOf(lanes!, comparedTo, branch.id)}
-            isMine={me !== undefined && saved.author?.id === me.id}
-            isHere={fileHolding(files, saved.id, branch.id) !== undefined}
-            onRestore={onRestore && (() => onRestore(saved.id))}
-            onWriting={() => onWriting(saved.id)}
-            onMessage={(message) => ask({ type: "set_message", versionId: saved.id, message })}
-        />
+        <p className="card px-6 py-5 text-sm text-foreground-muted">
+            Pas encore de version sur {inText(lane.branch.name)}.{isOn && " Ta prochaine sauvegarde crée la première."}
+            {!isOn && isStartGone(lanes, lane) && " La version dont elle part a été supprimée avec sa variante."}
+        </p>
     );
 }
