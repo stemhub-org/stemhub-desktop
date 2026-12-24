@@ -3,6 +3,7 @@ import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
 import "./styles.css";
+import "./studio";
 import "./panel.css";
 
 export function showPanel(panel: ReactNode): void {
@@ -10,7 +11,7 @@ export function showPanel(panel: ReactNode): void {
         <StrictMode>
             {/* The theme picked in the main window, which has the same storage. */}
             <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange scriptProps={{ type: "application/json" }}>
-                {panel}
+                <div className="studio">{panel}</div>
             </ThemeProvider>
         </StrictMode>,
     );

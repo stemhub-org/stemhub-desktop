@@ -23,7 +23,7 @@ export function GoogleSignIn(_: { label: string }) {
     return (
         <div className="flex flex-col gap-2">
             <Button variant="secondary" icon={<Globe size={16} aria-hidden="true" />} onClick={() => void signIn()} className="w-full">
-                Sign in with your browser
+                Se connecter via le navigateur
             </Button>
             {problem ? (
                 <p role="alert" className="text-center text-sm text-signal-text">
@@ -32,8 +32,8 @@ export function GoogleSignIn(_: { label: string }) {
             ) : (
                 <p role="status" className="text-center text-xs text-foreground-muted">
                     {isOpened
-                        ? "Finish in your browser, then click \"Open StemHub\" there. Nothing opened? Click again."
-                        : "For accounts made with Google, or to use your password manager. You come back here once signed in."}
+                        ? "Termine dans ton navigateur, puis clique sur « Ouvrir StemHub ». Rien ne s’est ouvert ? Clique à nouveau."
+                        : "Pour les comptes créés avec Google, ou pour utiliser ton gestionnaire de mots de passe. Tu reviens ici juste après."}
                 </p>
             )}
         </div>
