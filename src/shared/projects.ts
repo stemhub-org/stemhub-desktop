@@ -19,8 +19,8 @@ export const PROJECTS_CHANNELS = {
  * - not_saved: a save of the DAW couldn't be made into a version
  * - sending, waiting: a version is only on this computer yet
  * - stopped: the user wants no more versions of it
- * - restored_copy: a version brought back next to the project
- * - listen_only: a version brought back just to listen to it; no versions are made of it
+ * - restored_copy: a version an earlier app brought back next to the project
+ * - listen_only: a version an earlier app brought back just to listen to it; no versions are made of it
  * - gone: StemHub no longer has it, or not for this user. `unsent`: how many versions were still to be sent.
  *   `isFollowed`: whether versions were made of it
  * - own_branch: its last saves went on a branch of their own (`name`), since the one they were meant for (`from`) had later versions
@@ -151,13 +151,12 @@ export const branchNameFrom = (typed: string): string => typed.normalize("NFC").
 /** Whether nobody could tell the two branches apart. */
 export const isSameBranchName = (one: string, other: string): boolean => branchNameFrom(one).toLowerCase() === branchNameFrom(other).toLowerCase();
 
-/** What the user does with a version once it is on this computer. */
+/** Where the saves that follow a restored version go. */
 export type RestoreThen =
-    /** Goes on with this branch: the version's, or one that starts from it and has none of its own yet. */
+    /** On this branch: the version's, or one that starts from it and has none of its own yet. If there are later versions
+     * there, the first save makes a branch by itself. */
     | { kind: "continue"; branchId: string }
-    | { kind: "new_branch"; name: string }
-    /** No versions are made of it. */
-    | { kind: "listen" };
+    | { kind: "new_branch"; name: string };
 
 export interface RestoreRequested {
     projectId: string;
@@ -168,7 +167,9 @@ export interface RestoreRequested {
 
 /** What the user is told before a version is brought back. */
 export interface RestorePlan {
-    /** The new folder, shortened, to show. */
+    /** The project's file on this computer, which becomes the version. null: it goes in a new folder. */
+    file: { path: string; name: string } | null;
+    /** The one that file is in, or the new one: shortened, to show. */
     folder: string;
     /** The DAW that opens it. */
     dawName: string | null;
@@ -192,14 +193,15 @@ export interface ReplaceMain {
 export type ProjectAction =
     /** In its DAW. */
     | { type: "open"; file: string }
-    /** In a new folder of its own: no file of the user's is ever replaced. `isOpened`: in its DAW, once it is there. */
-    | ({ type: "restore_version"; then: RestoreThen; isOpened: boolean } & RestoreRequested)
+    /** `file`: the one the plan told of, or null for a new folder. What it holds is on StemHub first, or nothing changes.
+     * `isOpened`: in its DAW, once it is there. */
+    | ({ type: "restore_version"; then: RestoreThen; file: string | null; isOpened: boolean } & RestoreRequested)
     /** From the version this file holds. Its next saves go there; it stays where it is. */
     | { type: "new_branch"; file: string; versionId: string; name: string }
     | ({ type: "replace_main" } & ReplaceMain)
     /** With its versions, for everyone. Never main. */
     | { type: "delete_branch"; projectId: string; branchId: string }
-    /** Asks in which folder the project's versions are to be restored. */
+    /** Asks in which folder a project that isn't on this computer is to go. */
     | { type: "choose_restore_folder"; projectId: string }
     /** null: no message. */
     | { type: "set_message"; versionId: string; message: string | null }

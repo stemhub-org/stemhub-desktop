@@ -6,8 +6,9 @@
  * - disk_full: no room for the version
  * - folder_unwritable: the folder to restore in can't be written to
  * - folder_taken: something else took the new folder's name meanwhile
+ * - file_in_use: the project file can't be replaced now, as another program holds it
  */
-export type RestoreErrorKind = "no_files" | "app_too_old" | "damaged_file" | "disk_full" | "folder_unwritable" | "folder_taken";
+export type RestoreErrorKind = "no_files" | "app_too_old" | "damaged_file" | "disk_full" | "folder_unwritable" | "folder_taken" | "file_in_use";
 
 export class RestoreError extends Error {
     constructor(

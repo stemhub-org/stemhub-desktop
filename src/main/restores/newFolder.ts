@@ -17,7 +17,7 @@ const RENAME_TRIES = 10;
 /** The folders of the restores going on, partial and final. */
 const active = new Set<string>();
 
-const exists = (path: string) =>
+export const exists = (path: string) =>
     lstat(path).then(
         () => true,
         (error: unknown) => {
@@ -78,7 +78,7 @@ export class NewFolder {
         // Marks a project of its own, which a save from a folder around it leaves out.
         await writeFile(join(this.partial, RESTORED_COPY_MARKER), this.versionId, { flush: true });
         if (await exists(this.final)) throw new RestoreError("folder_taken", `${this.final} est apparu pendant la restauration. Réessaie.`);
-        await renameFolder(this.partial, this.final);
+        await renameOnceFree(this.partial, this.final, { refused: (cause) => unwritable(this.final, cause) });
         this.end();
         // Last, so that a crash never leaves a partial folder that isn't known as one.
         await rm(join(this.final, PARTIAL_COPY_MARKER), { force: true }).catch((error: unknown) => console.error("Couldn't delete a marker:", error));
@@ -103,12 +103,13 @@ export class NewFolder {
 const unwritable = (folder: string, cause: unknown) => new RestoreError("folder_unwritable", `StemHub ne peut pas écrire dans ${folder}.`, { cause });
 
 /** Windows refuses while an antivirus is reading the new files. */
-async function renameFolder(from: string, to: string): Promise<void> {
+export async function renameOnceFree(from: string, to: string, { refused, beforeEach }: { refused: (cause: unknown) => Error; beforeEach?: () => Promise<void> }): Promise<void> {
     for (let attempt = 1; ; attempt += 1) {
+        await beforeEach?.();
         try {
             return await rename(from, to);
         } catch (error) {
-            if (!isInUse(error) || attempt === RENAME_TRIES) throw unwritable(to, error);
+            if (!isInUse(error) || attempt === RENAME_TRIES) throw refused(error);
             await sleep(attempt * 100);
         }
     }

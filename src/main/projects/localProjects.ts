@@ -69,7 +69,7 @@ export class LocalProjects {
     constructor(private readonly options: LocalProjectsOptions) {
         const { signedIn, workingCopies, onChange, onBack } = options;
         this.newProjects = new NewProjects(options.queue);
-        this.restores = new ProjectRestores({ ...options, refresh: () => this.refresh() });
+        this.restores = new ProjectRestores({ ...options, refresh: () => this.refresh(), isThere: (file) => this.isThere(file) });
         this.server = new ServerView({ signedIn, copies: () => workingCopies.list(), onChange, onBack });
     }
 
@@ -308,8 +308,8 @@ export class LocalProjects {
         return this.restores.plan(version).catch((error: unknown) => ({ problem: problemOf(error, "plan a restore") }));
     }
 
-    private async restoreVersion({ then, isOpened, ...version }: Extract<ProjectAction, { type: "restore_version" }>, openPath: (file: string) => Promise<string>): Promise<void> {
-        const restored = await this.restores.restore(version, then);
+    private async restoreVersion({ then, file, isOpened, ...version }: Extract<ProjectAction, { type: "restore_version" }>, openPath: (file: string) => Promise<string>): Promise<void> {
+        const restored = await this.restores.restore(version, then, file);
         if (restored === null) return;
         warn(samplesWarning(restored, isOpened));
         if (isOpened) await this.open(restored.projectFile, openPath);

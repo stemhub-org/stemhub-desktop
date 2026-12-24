@@ -1,26 +1,35 @@
-// Bringing the projects' versions to this computer: where each one goes, how far it is, and what the user has to know.
+// Bringing the projects' versions to this computer: which file each one takes the place of, how far it is, and what the user has to know.
 import { basename, dirname } from "node:path";
 import type { RestorePlan, RestoreRequested, RestoreThen } from "../../shared/projects";
 import type { ApiClient } from "../api/client";
 import { mainOf } from "../autosave/match";
 import { dawFor, type DawModule } from "../daws";
 import { isInside } from "../files/folderFiles";
-import { plannedFolder, readVersionFiles, type Restored, type RestoreOptions, type RestoreRequest } from "../restores";
+import { canReplace, plannedFolder, readVersionFiles, type Restored, type RestoreOptions, type RestoreRequest, type VersionFiles } from "../restores";
 import type { WorkingCopies, WorkingCopy } from "../workingCopies";
+import { fileWorkedOn } from "./projectCards";
 import { Refused } from "./refused";
 import { folderLabel, type WatchedFolders } from "./watchedFolders";
+
+interface Where {
+    then?: RestoreThen;
+    branchId?: string;
+    /** The file that becomes the version, or null: it goes in a new folder. */
+    file?: string | null;
+}
 
 export interface ProjectRestoresOptions {
     workingCopies: Pick<WorkingCopies, "list">;
     folders: Pick<WatchedFolders, "paths">;
     signedIn: () => Promise<{ account: string; api: Pick<ApiClient, "listBranches" | "listVersions" | "getVersion"> }>;
-    restore: (request: RestoreRequest & { then?: RestoreThen; branchId?: string }, options: Pick<RestoreOptions, "signal" | "onProgress">) => Promise<Restored>;
+    restore: (request: RestoreRequest & Where, options: Pick<RestoreOptions, "signal" | "onProgress">) => Promise<Restored>;
     /** The folders where programs are installed. */
     applications: readonly string[];
     /** The user's own folder. */
     home: string;
     /** Asks StemHub how the project stands, once a version is here. */
     refresh: () => Promise<void>;
+    isThere: (file: string) => Promise<boolean>;
     onChange: () => void;
 }
 
@@ -62,26 +71,37 @@ export class ProjectRestores {
         const { signedIn, home } = this.options;
         const { account, api } = await signedIn();
         const files = readVersionFiles((await api.getVersion(versionId)).manifest_json);
-        const parent = this.chosenFolder(account, projectId) ?? this.usualFolder(this.copiesOf(account, projectId));
+        const copies = this.copiesOf(account, projectId);
+        const file = await this.fileFor(files, copies);
+        const folder = file === null ? await plannedFolder(this.chosenFolder(account, projectId) ?? this.usualFolder(copies), files, labelOf(number)) : dirname(file);
         const daw = dawFor(files.mainPath);
         return {
-            folder: folderLabel(await plannedFolder(parent, files, labelOf(number)), home),
+            file: file === null ? null : { path: file, name: basename(file) },
+            folder: folderLabel(folder, home),
             dawName: daw?.name ?? null,
             openingHint: daw?.openingHint ?? null,
             newer: await this.newerRelease(daw, files.daw.version),
         };
     }
 
-    /** Brings back the version the user chose, for what they mean to do with it. null: cancelled. */
-    async restore({ projectId, versionId, number }: RestoreRequested, then: RestoreThen): Promise<Restored | null> {
+    /** Brings back the version the user chose, in the file they were told of, or else in a new folder. null: cancelled. */
+    async restore({ projectId, versionId, number }: RestoreRequested, then: RestoreThen, file: string | null): Promise<Restored | null> {
         if (this.going.has(projectId)) throw new Refused("Ce projet est déjà en cours de restauration. Attends la fin, ou annule-la.");
-        return this.bring(projectId, async ({ account, copies }) => ({ versionId, label: labelOf(number), then, parentFolder: this.chosenFolder(account, projectId) ?? this.usualFolder(copies) }));
+        return this.bring(projectId, async ({ account, copies }) => {
+            if (file !== null && !copies.some((copy) => copy.file === file && !copy.listen_only)) throw new Refused("StemHub ne connaît plus ce projet.");
+            return { versionId, label: labelOf(number), then, file, parentFolder: file === null ? (this.chosenFolder(account, projectId) ?? this.usualFolder(copies)) : dirname(file) };
+        });
     }
 
     /** Brings back the project's last version. null: cancelled, or one is on its way already. */
     async restoreLatest(projectId: string): Promise<Restored | null> {
         if (this.going.has(projectId)) return null;
-        return this.bring(projectId, async ({ api, copies }) => ({ ...(await lastVersion(projectId, copies.find((copy) => !copy.listen_only)?.branch_id, api)), parentFolder: this.usualFolder(copies) }));
+        return this.bring(projectId, async ({ api, copies }) => {
+            const here = await this.workedOn(copies);
+            const last = await lastVersion(projectId, (here ?? copies.find((copy) => !copy.listen_only))?.branch_id, api);
+            const file = here && (await this.fileFor(readVersionFiles((await api.getVersion(last.versionId)).manifest_json), [here]));
+            return { ...last, file, parentFolder: file === null ? this.usualFolder(copies) : dirname(file) };
+        });
     }
 
     /** What the user has to know of a project they didn't see the plan of. Its card tells of the missing samples. */
@@ -91,7 +111,7 @@ export class ProjectRestores {
         return problems.length > 0 ? ["Le projet est restauré.", ...problems].join(" ") : null;
     }
 
-    private async bring(projectId: string, choose: (known: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions">; copies: readonly WorkingCopy[] }) => Promise<Omit<RestoreRequest, "projectId" | "reuseFrom"> & { then?: RestoreThen; branchId?: string }>): Promise<Restored | null> {
+    private async bring(projectId: string, choose: (known: { account: string; api: Pick<ApiClient, "listBranches" | "listVersions" | "getVersion">; copies: readonly WorkingCopy[] }) => Promise<Omit<RestoreRequest, "projectId" | "reuseFrom"> & Where>): Promise<Restored | null> {
         const { signedIn, restore, refresh, onChange } = this.options;
         const cancel = new AbortController();
         const tell = (done: number, total: number) => {
@@ -131,6 +151,18 @@ export class ProjectRestores {
         return this.options.workingCopies.list().filter((copy) => copy.account === account && copy.project_id === projectId);
     }
 
+    /** The project's file that can become this version. null: none is there. */
+    private async fileFor(files: VersionFiles, copies: readonly WorkingCopy[]): Promise<string | null> {
+        const here = await this.workedOn(copies);
+        return here && canReplace(files, here.file) ? here.file : null;
+    }
+
+    private async workedOn(copies: readonly WorkingCopy[]): Promise<WorkingCopy | null> {
+        const there = new Set<string>();
+        for (const { file } of copies) if (await this.options.isThere(file)) there.add(file);
+        return fileWorkedOn(copies, ({ file }) => there.has(file));
+    }
+
     private async newerRelease(daw: DawModule | null, savedWith: string | null): Promise<RestorePlan["newer"]> {
         return (savedWith !== null && (await daw?.newerRelease?.(savedWith, this.options.applications))) || null;
     }
@@ -141,11 +173,11 @@ const labelOf = (number: number | null) => (number === null ? null : `V${number}
 const uncheckedIn = (unread: string | null): string | null => (unread === null ? null : `Ses samples n’ont pas pu être vérifiés : ${unread}`);
 
 /** Saved without its samples, the project could lose where they are: the user is told before it is opened. null when they are all there. */
-export function samplesWarning({ projectFile, missing, uncorrected, unread }: Restored, isOpened: boolean): string | null {
+export function samplesWarning({ folder, projectFile, missing, uncorrected, unread }: Restored, isOpened: boolean): string | null {
     const names = [...missing, ...uncorrected];
     if (names.length === 0 && unread === null) return null;
     const shown = names.slice(0, NAMES_SHOWN).join(", ") + (names.length > NAMES_SHOWN ? ` et ${names.length - NAMES_SHOWN} de plus` : "");
-    const where = `La version est dans le dossier ${basename(dirname(projectFile))}`;
+    const where = folder === null ? `La version est dans ${basename(projectFile)}` : `La version est dans le dossier ${basename(dirname(projectFile))}`;
     return [
         isOpened ? `${where}, mais n’a pas été ouverte : tu peux le faire depuis les fichiers du projet.` : `${where}.`,
         names.length > 0 && `Il manque peut-être des samples : ${shown}.`,

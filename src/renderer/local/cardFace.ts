@@ -10,8 +10,8 @@ export interface CardButton {
     action: ProjectAction;
     variant: "primary" | "secondary" | "ghost" | "danger";
     size?: "sm" | "md";
-    /** Asked before doing it: it can't be undone. */
-    confirm?: { title: string; text: string; button: string; cancel: string };
+    /** Asked before doing it. `isSafe`: it can be undone. */
+    confirm?: { title: string; text: string; button: string; cancel: string; isSafe?: boolean };
 }
 
 export interface CardFace {
@@ -83,6 +83,20 @@ const removeGone = (projectId: string, unsent: number): CardButton => ({
     },
 });
 
+/** The file here becomes the last version. */
+const restoreLast = (projectId: string, file: string, dawName: string | null): CardButton => ({
+    label: "Restaurer la dernière",
+    action: { type: "restore", projectId },
+    variant: "secondary",
+    confirm: {
+        title: "Restaurer la dernière version ?",
+        text: `${file.split(/[\\/]/).at(-1)} devient cette version. Ce qu’il contient maintenant reste sur StemHub.${dawName === null ? "" : ` S’il est ouvert dans ${dawName}, ferme-le d’abord : ${dawName} ne verrait pas qu’il a changé.`}`,
+        button: "Restaurer",
+        cancel: "Annuler",
+        isSafe: true,
+    },
+});
+
 export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isChecked: boolean): CardFace {
     const open: CardButton[] = dawName === null ? [] : [{ label: `Ouvrir dans ${dawName}`, action: { type: "open", file }, variant: "ghost" }];
     const forProject = (type: "stop" | "resume" | "restore" | "cancel_restore" | "seen_own_branch", label: string, variant: CardButton["variant"] = "secondary"): CardButton[] =>
@@ -151,7 +165,7 @@ export function faceOf({ id, state, projectId, file, dawName }: ProjectCard, isC
         case "newer":
             return plain("active", state.isMine ? "Version plus récente sur StemHub" : `Nouvelle version de ${state.author ?? "quelqu’un d’autre"}`, {
                 text: "Si tu sauvegardes d’abord le fichier que tu as ici, il ira sur sa propre variante.",
-                buttons: [...forProject("restore", "Restaurer ici"), ...open],
+                buttons: [...(projectId === null ? [] : [restoreLast(projectId, file, dawName)]), ...open],
             });
         case "up_to_date":
             return plain("idle", "À jour", { buttons: open });

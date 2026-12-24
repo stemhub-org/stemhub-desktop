@@ -30,6 +30,7 @@ const daw = (samples: ProjectSample[] | Error | null): DawModule => ({
     backupFolders: ["backup"],
     defaultFolders: (documents) => [join(documents, "Projects")],
     samples: samples && {
+        isSample: () => true,
         readProject: async () => {
             if (samples instanceof Error) throw samples;
             return { dawVersion: "1.2", samples };

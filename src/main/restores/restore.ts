@@ -1,21 +1,14 @@
 // Brings a version back, in a new folder that only appears once it is complete.
-import { mkdir, readFile, statfs, writeFile } from "node:fs/promises";
-import { dirname, join, posix } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { posix } from "node:path";
 import type { ApiClient } from "../api/client";
-import { dawFor, type DawModule } from "../daws";
+import { dawFor } from "../daws";
 import { isDiskFull, sha256OfFile } from "../files/disk";
-import { filesAround, isInside } from "../files/folderFiles";
-import { MAX_FILES, type ManifestFile } from "../files/manifest";
-import { inParallel } from "../inParallel";
-import { copyIfSame, download, type Wanted } from "./download";
-import { RestoreError } from "./errors";
+import { checkSpace, diskFull, FileFetcher, placeIn, samplesIn, type FetchOptions } from "./fetchFiles";
 import { findLocally } from "./localFiles";
 import { folderName, freeFolder, NewFolder } from "./newFolder";
 import { correctProject, keptSamples, missingSamples, projectFolder, readProject } from "./samples";
 import { readVersionFiles, type VersionFiles } from "./versionFiles";
-
-const DOWNLOADS_AT_ONCE = 4;
-const RETRY_DELAYS_MS = [1000, 4000];
 
 export interface RestoreRequest {
     projectId: string;
@@ -28,19 +21,17 @@ export interface RestoreRequest {
     label?: string | null;
 }
 
-export interface RestoreOptions {
+export interface RestoreOptions extends FetchOptions {
     api: Pick<ApiClient, "getVersion" | "downloadFile">;
     /** The user's documents folder. */
     documents: string;
-    signal?: AbortSignal;
-    onProgress?: (done: number, total: number) => void;
-    retryDelays?: readonly number[];
     /** Once all the files are there, and before the user sees them: if it fails, nothing was restored. */
     beforeEnd?: () => Promise<void>;
 }
 
 export interface Restored {
-    folder: string;
+    /** The new one it is in. null: it took the place of a file that was there. */
+    folder: string | null;
     /** What the DAW opens. */
     projectFile: string;
     /** Of the project file as restored: it differs from the version's when its sample paths were corrected.
@@ -57,7 +48,7 @@ export interface Restored {
     unread: string | null;
 }
 
-export async function restoreVersion(request: RestoreRequest, options: RestoreOptions): Promise<Restored> {
+export async function restoreVersion(request: RestoreRequest, options: RestoreOptions): Promise<Restored & { folder: string }> {
     const version = await options.api.getVersion(request.versionId);
     options.signal?.throwIfAborted();
     const files = readVersionFiles(version.manifest_json);
@@ -83,7 +74,7 @@ export async function restoreVersion(request: RestoreRequest, options: RestoreOp
 export const plannedFolder = (parentFolder: string, files: VersionFiles, label: string | null): Promise<string> =>
     freeFolder(parentFolder, folderName(posix.parse(files.mainPath).name, label));
 
-async function fill(folder: NewFolder, files: VersionFiles, request: RestoreRequest, options: RestoreOptions): Promise<Restored> {
+async function fill(folder: NewFolder, files: VersionFiles, request: RestoreRequest, options: RestoreOptions): Promise<Restored & { folder: string }> {
     const { documents, signal } = options;
     const { mainPath, projectFiles, assets } = files;
     const daw = dawFor(mainPath);
@@ -115,73 +106,4 @@ async function fill(folder: NewFolder, files: VersionFiles, request: RestoreRequ
         uncorrected: [...new Set([...samples.unsure, ...(corrected?.uncorrected ?? [])])],
         unread,
     };
-}
-
-/** Where a file of the version goes. Its path was checked; this is what guarantees nothing is written elsewhere. */
-function placeIn(folder: string, path: string): string {
-    const file = join(folder, ...path.split("/"));
-    if (file === folder || !isInside(file, folder)) throw new RestoreError("no_files", "Cette version a un fichier en dehors de son dossier : elle ne peut pas être restaurée.");
-    return file;
-}
-
-async function samplesIn(folders: readonly string[], daw: DawModule | null, signal?: AbortSignal): Promise<string[]> {
-    if (!daw) return [];
-    const found: string[] = [];
-    for (const folder of folders) {
-        const { files } = await filesAround(folder, { daw, skipOtherProjects: false, max: MAX_FILES, signal });
-        found.push(...files.map(({ source }) => source));
-    }
-    return found;
-}
-
-/** Fails before downloading the samples rather than after filling the disk. */
-async function checkSpace(folder: string, files: readonly ManifestFile[], local: ReadonlyMap<string, string>): Promise<void> {
-    // On a Mac's own disk, copies of a file already there take no space.
-    const counted = process.platform === "darwin" ? new Map(files.filter(({ sha256 }) => !local.has(sha256)).map((file) => [file.sha256, file])).values() : files;
-    const needed = [...counted].reduce((total, { size_bytes }) => total + size_bytes, 0);
-    // Not every disk can tell.
-    const free = await statfs(folder).then(({ bavail, bsize }) => bavail * bsize, () => Infinity);
-    if (needed > free) throw diskFull();
-}
-
-const diskFull = (cause?: unknown) => new RestoreError("disk_full", "Il n’y a pas assez de place sur ce disque pour restaurer la version. Libère de la place, puis réessaie.", { cause });
-
-/** Puts the version's files in the new folder, each content downloaded at most once. */
-class FileFetcher {
-    private done = 0;
-
-    constructor(
-        private readonly folder: string,
-        private readonly total: number,
-        private readonly projectId: string,
-        private readonly options: RestoreOptions,
-    ) {
-        options.onProgress?.(0, total);
-    }
-
-    async all(files: readonly ManifestFile[], local: ReadonlyMap<string, string>): Promise<void> {
-        const sameContent = [...Map.groupBy(files, ({ sha256 }) => sha256).values()];
-        await inParallel(sameContent, DOWNLOADS_AT_ONCE, this.options.signal, async (group, signal) => {
-            const [first, ...others] = group.map(({ sha256, size_bytes, path }): Wanted => ({ sha256, size: size_bytes, file: placeIn(this.folder, path) }));
-            const source = local.get(first!.sha256);
-            await mkdir(dirname(first!.file), { recursive: true });
-            if (!source || !(await copyIfSame(source, first!))) await this.download(first!, signal);
-            this.progress();
-            for (const other of others) {
-                await mkdir(dirname(other.file), { recursive: true });
-                if (!(await copyIfSame(first!.file, other))) await this.download(other, signal);
-                this.progress();
-            }
-        });
-    }
-
-    private download(wanted: Wanted, signal: AbortSignal): Promise<void> {
-        const { api, retryDelays = RETRY_DELAYS_MS } = this.options;
-        return download(wanted, { api, projectId: this.projectId, signal, retryDelays });
-    }
-
-    private progress(): void {
-        this.done += 1;
-        this.options.onProgress?.(this.done, this.total);
-    }
 }

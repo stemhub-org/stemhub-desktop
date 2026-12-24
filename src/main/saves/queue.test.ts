@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -125,6 +125,149 @@ describe("SaveQueue", () => {
         await save("four");
         await allSent();
         expect(server.messagesOf(MAIN)).toEqual(["one", "two", "theirs", "four"]);
+    });
+
+    describe("before a file is replaced", () => {
+        const held = { branch_id: MAIN, version_id: "11111111-1111-4111-8111-111111111111", sha256: "a" };
+
+        it("makes sure that what it holds is on StemHub, making a version if needed", async () => {
+            await queue.secure(file);
+            expect(server.messagesOf(MAIN)).toEqual([null]);
+            expect(queue.list()).toEqual([]);
+            // Already there.
+            await queue.secure(file);
+            expect(server.versions.size).toBe(1);
+            // StemHub no longer has it.
+            await queue.secure(file, { isGone: true });
+            expect(server.versions.size).toBe(2);
+        });
+
+        it("says why it can't be, and keeps the version to send", async () => {
+            offline();
+            const first = await save("one");
+            await vi.waitFor(() => expect(queue.list()[0]!.problem).not.toBeNull());
+            await expect(queue.secure(file)).rejects.toMatchObject({ kind: "unsent", message: expect.stringMatching(/^Ce que contient Song\.flp n’est pas encore sur StemHub.*ne répond pas/) });
+            expect(await queue.replace(file, held, async () => writeFileSync(file, "replaced"))).toBe(false);
+            expect(copies.find(file)!.version_id).toBe(first);
+            // Tried at once when asked again.
+            server.checkMissing.mockResolvedValue([]);
+            await queue.secure(file);
+            expect(server.messagesOf(MAIN)).toEqual(["one"]);
+            await copies.update((copy) => ({ ...copy, stopped: true }));
+            await queue.secure(file);
+            writeFileSync(file, "changed");
+            await expect(queue.secure(file)).rejects.toThrow("Son suivi est arrêté");
+            rmSync(file);
+            await copies.update(({ stopped: _stopped, ...copy }) => copy);
+            await expect(queue.secure(file)).rejects.toMatchObject({ kind: "project_unreadable" });
+            await expect(queue.secure(join(root, "Other.flp"))).rejects.toMatchObject({ kind: "not_linked" });
+        });
+
+        it("waits for the samples the user hasn't agreed to send, and for the right account", async () => {
+            await save("one", projectWith(add("Packs/kick.wav", "kick")));
+            await expect(queue.secure(file)).rejects.toThrow("attend ton accord");
+            await queue.approve(copies.find(file)!.version_id!);
+            await queue.secure(file);
+            account = async () => "someone else";
+            await save("two");
+            await expect(queue.secure(file)).rejects.toThrow("d’un autre compte");
+        });
+
+        it("can be cancelled while it is sent", async () => {
+            server.checkMissing.mockImplementation(() => new Promise(() => undefined));
+            const cancel = new AbortController();
+            const securing = queue.secure(file, { signal: cancel.signal });
+            await vi.waitFor(() => expect(queue.list()[0]?.state).toBe("sending"));
+            cancel.abort();
+            await expect(securing).rejects.toThrow("aborted");
+        });
+
+        it("makes a version of contents that are on none, though they haven't changed", async () => {
+            // As the other files of a project deleted from StemHub.
+            const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
+            await copies.update((copy) => ({ ...copy, sha256 }));
+            const put = vi.fn(async () => undefined);
+            expect(await queue.replace(file, held, put)).toBe(false);
+            expect(put).not.toHaveBeenCalled();
+            await queue.secure(file);
+            expect(server.versions.size).toBe(1);
+        });
+
+        it("waits for its last version even when the file was moved since", async () => {
+            offline();
+            await save("one");
+            const moved = join(root, "Moved.flp");
+            renameSync(file, moved);
+            await copies.move(file, moved);
+            const put = vi.fn(async () => undefined);
+            expect(await queue.replace(moved, held, put)).toBe(false);
+            await expect(queue.secure(moved)).rejects.toMatchObject({ kind: "unsent" });
+            expect(put).not.toHaveBeenCalled();
+        });
+
+        it("never replaces what the DAW saves while another program holds the file", async () => {
+            await queue.secure(file);
+            const before = copies.find(file);
+            const put = async (check: () => Promise<void>) => {
+                await check();
+                writeFileSync(file, "saved in the DAW");
+                await check();
+                writeFileSync(file, "replaced");
+            };
+            expect(await queue.replace(file, held, put)).toBe(false);
+            expect(readFileSync(file, "utf8")).toBe("saved in the DAW");
+            expect(copies.find(file)).toEqual(before);
+        });
+
+        it("knows after a crash whether it was replaced", async () => {
+            await queue.secure(file);
+            const before = copies.find(file)!;
+            const { version_id } = before;
+            const replacing = { ...held, sha256: createHash("sha256").update("replaced").digest("hex") };
+            // The app stops during the replacement: what is on the disk is all that is left.
+            await queue.replace(file, replacing, async () => void expect(copies.find(file)).toMatchObject({ version_id, replacing }));
+            await copies.set({ ...before, replacing });
+            await reopen();
+            expect(copies.find(file)).toEqual(before);
+            await copies.set({ ...copies.find(file)!, replacing });
+            writeFileSync(file, "replaced");
+            await expect(queue.save({ projectFile: file, message: null })).rejects.toMatchObject({ kind: "unchanged" });
+            expect(copies.find(file)).toMatchObject(replacing);
+            expect(copies.find(file)).not.toHaveProperty("replacing");
+        });
+
+        it("builds on the version put in it when the DAW saved between a crash and the next start", async () => {
+            const first = await save("one");
+            await allSent();
+            const second = await save("two");
+            await allSent();
+            await copies.set({ ...copies.find(file)!, replacing: { branch_id: MAIN, version_id: first, sha256: "of one" } });
+            writeFileSync(file, "one, changed in the DAW");
+            await reopen();
+            const { save: next } = await queue.save({ projectFile: file, message: null });
+            await allSent();
+            expect(server.versions.get(next.version.version_id)!.parent_version_id).toBe(first);
+            expect(server.headOf(MAIN)).toBe(second);
+        });
+
+        it("replaces it and its record together, once nothing is left to save", async () => {
+            const put = vi.fn(async () => writeFileSync(file, "replaced"));
+            // Never saved.
+            expect(await queue.replace(file, held, put)).toBe(false);
+            await copies.update((copy) => ({ ...copy, approved_outside: ["/kick.wav"], missing_samples: ["a.wav"], split_from: { branch_id: MAIN, branch_name: "main", name: "x" } }));
+            await queue.secure(file);
+            writeFileSync(file, "saved in the DAW meanwhile");
+            expect(await queue.replace(file, held, put)).toBe(false);
+            expect(put).not.toHaveBeenCalled();
+            await queue.secure(file);
+            expect(await queue.replace(file, held, put)).toBe(true);
+            expect(copies.find(file)).toEqual({ file, account: ME, project_id: PROJECT, approved_outside: ["/kick.wav"], ...held });
+            // It isn't there any more, or can't be replaced: the record stays.
+            await copies.update((copy) => ({ ...copy, sha256: createHash("sha256").update("replaced").digest("hex") }));
+            await expect(queue.replace(file, { ...held, branch_id: PROJECT }, async () => Promise.reject(new Error("in use")))).rejects.toThrow("in use");
+            expect(copies.find(file)!.branch_id).toBe(MAIN);
+            await expect(queue.replace(join(root, "Other.flp"), held, put)).rejects.toMatchObject({ kind: "not_linked" });
+        });
     });
 
     it("leaves a file stopped when that is asked while it is copied", async () => {

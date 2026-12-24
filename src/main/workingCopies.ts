@@ -6,6 +6,15 @@ import { z } from "zod";
 import { codeOf } from "./files/disk";
 import { pathKey } from "./files/manifest";
 
+/** What a file holds once a version is put in it. */
+const heldSchema = z.object({
+    branch_id: z.guid(),
+    version_id: z.guid(),
+    sha256: z.string().nullable(),
+    missing_samples: z.array(z.string()).optional(),
+    stopped: z.boolean().optional(),
+});
+
 const workingCopySchema = z.object({
     /** The project file. It may be missing, on a drive that isn't plugged in. */
     file: z.string().min(1),
@@ -27,6 +36,8 @@ const workingCopySchema = z.object({
     missing_samples: z.array(z.string()).optional(),
     /** The branch its saves were meant for, which had later versions: they go on another (`name`) since. Until the user has seen it. */
     split_from: z.object({ branch_id: z.guid(), branch_name: z.string(), name: z.string() }).optional(),
+    /** What the file is about to hold, while another version is put in it: a crash can come before that is recorded. */
+    replacing: heldSchema.optional(),
 });
 
 const recordSchema = z.object({
@@ -37,6 +48,7 @@ const recordSchema = z.object({
 });
 
 export type WorkingCopy = z.infer<typeof workingCopySchema>;
+export type Held = z.infer<typeof heldSchema>;
 type Recorded = Pick<z.infer<typeof recordSchema>, "files" | "removed">;
 
 /** Whether the saves of this file become versions. */

@@ -9,6 +9,7 @@
 import { join } from "node:path";
 import type { DawModule } from "../daw";
 import { newerRelease } from "./releases";
+import { isSample } from "./samplePaths";
 import { correctPaths, readProject } from "./samples";
 import { userDataFolder } from "./sampleSearch";
 
@@ -25,5 +26,5 @@ export const FL_STUDIO: DawModule = {
     },
     openingHint: "Si FL Studio affiche sa fenêtre d’accueil, ferme-la : le projet s’ouvre ensuite.",
     newerRelease,
-    samples: { readProject, correctPaths },
+    samples: { isSample, readProject, correctPaths },
 };
