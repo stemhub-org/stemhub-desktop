@@ -60,8 +60,9 @@ interface Folder {
 /** Links in a project from someone else could pass any file off as a sample: "loop.wav", leading to a private key. */
 export const isDisguised = (path: string, source: string): boolean => extname(path).toLowerCase() !== extname(source).toLowerCase();
 
-const isSaved = (name: string) => SAVED_EXTENSIONS.has(extname(name).toLowerCase());
-const isHidden = (name: string) => name.startsWith(".");
+/** Whether it is an audio or a MIDI file, by its name. */
+export const isSaved = (name: string) => SAVED_EXTENSIONS.has(extname(name).toLowerCase());
+export const isHidden = (name: string) => name.startsWith(".");
 
 /** Links are followed. null: neither a file nor a folder. */
 async function kindOf(entry: Dirent, source: string): Promise<"file" | "folder" | "broken link" | null> {

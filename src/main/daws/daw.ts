@@ -32,6 +32,8 @@ export interface DawModule {
  * with the files of its folder.
  */
 export interface SampleSupport {
+    /** Whether the DAW takes a file of this name for a sample. */
+    isSample(name: string): boolean;
     readProject(source: ProjectSource): Promise<ProjectContents>;
     /** Makes a restored project open the samples restored with it. */
     correctPaths(restored: RestoredProject): Promise<CorrectedProject>;

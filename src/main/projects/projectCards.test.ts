@@ -121,24 +121,24 @@ describe("a project with several files", () => {
     const [old, next, brought] = [copy(), copy({ file: "/Music/Song_2.flp" }), copy({ file: "/Music/Song-v1/Song.flp", version_id: "v1" })];
     const presence = { [brought.file]: restored };
 
-    it("shows the one with the last version, and the versions brought back", () => {
-        expect(cardsOf({ copies: [brought, next, old] }, presence).map(({ id, file, state }) => [id, file, state.kind])).toEqual([
+    it("shows the one last saved or restored, and the versions an earlier app brought back", () => {
+        expect(cardsOf({ copies: [next, brought, old] }, presence).map(({ id, file, state }) => [id, file, state.kind])).toEqual([
             ["p", next.file, "up_to_date"],
             [brought.file, brought.file, "restored_copy"],
         ]);
+        // An older version was put in it: it doesn't leave its place to another file that has the last one.
+        expect(cardsOf({ copies: [{ ...old, version_id: "v1" }, next] })).toMatchObject([{ file: old.file, state: { kind: "newer" } }]);
     });
 
-    it("goes on with a version brought back once it is the last", () => {
-        const latest = { ...brought, version_id: "v2" };
-        const behind = { ...old, version_id: "v1" };
-        expect(cardsOf({ copies: [latest, behind] }, presence).map(({ file }) => file)).toEqual([latest.file]);
+    it("goes on with a version brought back when that is what the user did last", () => {
+        expect(cardsOf({ copies: [{ ...brought, version_id: "v2" }, { ...old, version_id: "v1" }] }, presence).map(({ file }) => file)).toEqual([brought.file]);
         // As when the project's own file is lost.
-        expect(cardsOf({ copies: [brought, old] }, { ...presence, [old.file]: gone })).toMatchObject([{ file: brought.file, state: { kind: "newer" } }]);
+        expect(cardsOf({ copies: [old, brought] }, { ...presence, [old.file]: gone })).toMatchObject([{ file: brought.file, state: { kind: "newer" } }]);
     });
 
     it("prefers the file still followed", () => {
         expect(cardsOf({ copies: [{ ...old, stopped: true }, { ...next, version_id: "v1" }] })[0]).toMatchObject({ file: next.file, state: { kind: "newer" } });
-        expect(cardsOf({ copies: [{ ...brought, stopped: true }, { ...old, stopped: true }] }, presence).map(({ state }) => state.kind)).toEqual(["stopped", "restored_copy"]);
+        expect(cardsOf({ copies: [{ ...old, stopped: true }, { ...brought, stopped: true }] }, presence).map(({ state }) => state.kind)).toEqual(["stopped", "restored_copy"]);
     });
 
     it("never takes a copy to listen to for the project, unless there is nothing else", () => {

@@ -155,9 +155,9 @@ describe("a project's card", () => {
         ["Variante supprimée", { kind: "branch_gone" }, [FL]],
         ["Pas encore de version", { kind: "empty" }, [FL]],
         ["Nouveau projet · envoyé", { kind: "new_project" }, ["Arrêter le suivi", FL]],
-        ["Nouvelle version de Maya", { kind: "newer", author: "Maya", isMine: false }, ["Restaurer ici", FL]],
-        ["Nouvelle version de quelqu’un d’autre", { kind: "newer", author: null, isMine: false }, ["Restaurer ici", FL]],
-        ["Version plus récente sur StemHub", { kind: "newer", author: null, isMine: true }, ["Restaurer ici", FL]],
+        ["Nouvelle version de Maya", { kind: "newer", author: "Maya", isMine: false }, ["Restaurer la dernière", FL]],
+        ["Nouvelle version de quelqu’un d’autre", { kind: "newer", author: null, isMine: false }, ["Restaurer la dernière", FL]],
+        ["Version plus récente sur StemHub", { kind: "newer", author: null, isMine: true }, ["Restaurer la dernière", FL]],
         ["À jour", { kind: "up_to_date" }, [FL]],
     ])("%s", async (label, state, expected) => {
         await open({ cards: [card(state)] });

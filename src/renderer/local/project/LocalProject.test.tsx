@@ -37,7 +37,9 @@ let merged: Record<string, string>;
 let role: string | null;
 const doIt = vi.fn<(action: ProjectAction) => Promise<string | null>>();
 const plan = vi.fn<ProjectsBridge["planRestore"]>();
-const PLAN: RestorePlan = { folder: "~/Projects/Song (V1)", dawName: "FL Studio", openingHint: "Close its welcome window.", newer: null };
+const PLAN: RestorePlan = { file: { path: "/Music/Song.flp", name: "Song.flp" }, folder: "~/Music", dawName: "FL Studio", openingHint: "Close its welcome window.", newer: null };
+/** The project isn't on this computer. */
+const NEW_FOLDER: RestorePlan = { ...PLAN, file: null, folder: "~/Projects/Song (V1)" };
 const asked = (path: string) => vi.mocked(apiFetch).mock.calls.filter(([url]) => String(url).startsWith(path)).length;
 
 beforeEach(() => {
@@ -177,7 +179,12 @@ describe("a project's page", () => {
         const state = () => within(screen.getByRole("region", { name: "État" }));
         expect(state().getByText("Nouvelle version de Maya")).toBeTruthy();
         expect(state().getByText("kick.wav")).toBeTruthy();
-        expect(state().getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Restaurer ici"]);
+        expect(state().getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Restaurer la dernière"]);
+        await click("Restaurer la dernière");
+        expect(screen.getByRole("dialog").textContent).toMatch(/Song\.flp devient cette version\. Ce qu’il contient maintenant reste sur StemHub\. S’il est ouvert dans FL Studio, ferme-le d’abord/);
+        expect(doIt).not.toHaveBeenCalled();
+        await click("Restaurer");
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore", projectId: "p1" });
         shown = { ...shown, cards: [card({ state: { kind: "stopped" } })], files: [file({ isStopped: true })] };
         await act(async () => change());
         expect(state().getByRole("button").textContent).toBe("Reprendre le suivi");
@@ -201,60 +208,67 @@ describe("a project's page", () => {
 
 describe("restoring a version", () => {
     const dialog = () => screen.getByRole("dialog");
-    const picks = () => within(dialog()).getAllByRole("radio").map((radio) => [radio.closest("label")!.querySelector("span > span")!.textContent, (radio as HTMLInputElement).checked]);
-    const pick = (name: RegExp) => act(async () => void fireEvent.click(within(dialog()).getByRole("radio", { name })));
     const type = (value: string) => act(async () => void fireEvent.change(within(dialog()).getByRole("textbox"), { target: { value } }));
     const requested = { projectId: "p1", versionId: "v1", number: 1 };
 
-    it("goes on from an older one on a new branch", async () => {
-        server.branches["variante"] = [];
+    it("puts an older one in the project's file, on the same branch", async () => {
         const { where } = await open("/local/projects/p1?version=v1");
+        const opener = button("Restaurer cette version")!;
+        opener.focus();
         await click("Restaurer cette version");
         expect(where()).toBe("/local/projects/p1?version=v1&restore=version");
         expect(within(dialog()).getByRole("heading", { name: "Restaurer V1" })).toBeTruthy();
         expect(plan).toHaveBeenCalledExactlyOnceWith(requested);
-        expect(within(dialog()).getByText("~/Projects/Song (V1)")).toBeTruthy();
-        expect(within(dialog()).getByText("Close its welcome window.")).toBeTruthy();
-        expect(picks()).toEqual([["Continuer à partir d’elle sur une nouvelle variante", true], ["Juste écouter ou en reprendre un élément", false]]);
-        expect((within(dialog()).getByRole("textbox") as HTMLInputElement).value).toBe("variante-2");
-        for (const [name, isTaken] of [["Ideas", true], ["  ", false]] as const) {
-            await type(name);
-            expect(within(dialog()).queryByText(/a déjà une variante/) !== null).toBe(isTaken);
-            expect(button("Restaurer")!.hasAttribute("disabled")).toBe(true);
-        }
-        await type(" drop ideas ");
-        await act(async () => void fireEvent.keyDown(within(dialog()).getByRole("textbox"), { key: "Enter" }));
-        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...requested, then: { kind: "new_branch", name: "drop ideas" }, isOpened: true });
+        expect(within(dialog()).getByText("Song.flp, dans ~/Music, devient V1. Ce qu’il contient maintenant reste sur StemHub.")).toBeTruthy();
+        expect(within(dialog()).getByText(/ferme-le d’abord/)).toBeTruthy();
+        expect(within(dialog()).getByText("Si tu sauvegardes ensuite, une nouvelle variante commence toute seule. Les versions d’après V1 restent sur le mix original.")).toBeTruthy();
+        expect(button("Modifier")).toBeNull();
+        expect(document.activeElement).toBe(button("Restaurer"));
+        await click("Annuler");
+        expect(document.activeElement).toBe(opener);
+        await click("Restaurer cette version");
+        await click("Restaurer");
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...requested, then: { kind: "continue", branchId: "main" }, file: "/Music/Song.flp", isOpened: true });
         expect(screen.queryByRole("dialog")).toBeNull();
         expect(where()).toBe("/local/projects/p1?version=v1");
     });
 
     it("goes on with the branch from its last one, as the menu asks", async () => {
         await open("/local/projects/p1?version=i1&restore=version");
-        expect(picks()[0]).toEqual(["Continuer sur ideas", true]);
+        expect(within(dialog()).getByText("Tes prochaines sauvegardes vont sur ideas.")).toBeTruthy();
+        expect(within(dialog()).getByText("Close its welcome window.")).toBeTruthy();
         await act(async () => void fireEvent.click(within(dialog()).getByRole("checkbox", { name: "Ouvrir dans FL Studio une fois prête" })));
         expect(within(dialog()).queryByText("Close its welcome window.")).toBeNull();
         await click("Restaurer");
-        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", projectId: "p1", versionId: "i1", number: 1, then: { kind: "continue", branchId: "ideas" }, isOpened: false });
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", projectId: "p1", versionId: "i1", number: 1, then: { kind: "continue", branchId: "ideas" }, file: "/Music/Song.flp", isOpened: false });
     });
 
-    it("can be just to listen to it, in another folder", async () => {
-        await open("/local/projects/p1?version=v1");
-        const opener = button("Restaurer cette version")!;
-        opener.focus();
-        await click("Restaurer cette version");
-        await click("Annuler");
-        expect(document.activeElement).toBe(opener);
-        await click("Restaurer cette version");
-        await pick(/Juste écouter/);
-        expect(within(dialog()).queryByRole("textbox")).toBeNull();
-        plan.mockResolvedValue({ ...PLAN, folder: "~/Elsewhere/Song (V1)", dawName: null });
+    it("goes in a new folder when the project isn't here, which can be another", async () => {
+        plan.mockResolvedValue(NEW_FOLDER);
+        await open("/local/projects/p1?version=v1&restore=version");
+        expect(within(dialog()).getByText("~/Projects/Song (V1)")).toBeTruthy();
+        expect(within(dialog()).queryByText(/reste sur StemHub/)).toBeNull();
+        plan.mockResolvedValue({ ...NEW_FOLDER, folder: "~/Elsewhere/Song (V1)", dawName: null });
         await click("Modifier");
         expect(doIt).toHaveBeenLastCalledWith({ type: "choose_restore_folder", projectId: "p1" });
         expect(within(dialog()).getByText("~/Elsewhere/Song (V1)")).toBeTruthy();
         expect(within(dialog()).queryByRole("checkbox")).toBeNull();
         await click("Restaurer");
-        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...requested, then: { kind: "listen" }, isOpened: false });
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...requested, then: { kind: "continue", branchId: "main" }, file: null, isOpened: false });
+    });
+
+    it("goes on with it on a new branch, with a name of its own", async () => {
+        server.branches["variante"] = [];
+        await open("/local/projects/p1?version=v1&restore=new_branch");
+        expect((within(dialog()).getByRole("textbox") as HTMLInputElement).value).toBe("variante-2");
+        for (const [name, isTaken] of [["Ideas", true], ["  ", false]] as const) {
+            await type(name);
+            expect(within(dialog()).queryByText(/a déjà une variante/) !== null).toBe(isTaken);
+            expect(button("Créer")!.hasAttribute("disabled")).toBe(true);
+        }
+        await type(" drop ideas ");
+        await act(async () => void fireEvent.keyDown(within(dialog()).getByRole("textbox"), { key: "Enter" }));
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...requested, then: { kind: "new_branch", name: "drop ideas" }, file: "/Music/Song.flp", isOpened: true });
     });
 
     it("warns when it comes from a later release of the DAW", async () => {
@@ -278,27 +292,26 @@ describe("restoring a version", () => {
         expect(doIt).not.toHaveBeenCalled();
     });
 
-    it("goes on a new branch once someone saved on the branch meanwhile", async () => {
+    it("says where the next saves go once someone saved on the branch meanwhile", async () => {
         await open("/local/projects/p1?version=v2&restore=version");
-        expect(picks()[0]).toEqual(["Continuer sur le mix original", true]);
+        expect(within(dialog()).getByText("Tes prochaines sauvegardes vont sur le mix original.")).toBeTruthy();
         server.branches.main = [entry("v3", { author: MAYA }), ...server.branches.main!];
         await act(async () => void fireEvent.focus(window));
         await settle();
-        expect(picks()[0]).toEqual(["Continuer à partir d’elle sur une nouvelle variante", true]);
+        expect(within(dialog()).getByText(/une nouvelle variante commence toute seule/)).toBeTruthy();
     });
 
     it("shows the folder chosen last, and starts anew for another version", async () => {
         const answers: ((told: RestorePlan) => void)[] = [];
-        plan.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+        plan.mockResolvedValueOnce(NEW_FOLDER).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
         const { router } = await open("/local/projects/p1?version=v1&restore=version");
-        expect(document.activeElement).toBe(within(dialog()).getByRole("radio", { name: /nouvelle variante/ }));
         await click("Modifier");
-        await act(async () => (answers[1]!({ ...PLAN, folder: "~/New" }), answers[0]!({ ...PLAN, folder: "~/Old" })));
+        await click("Modifier");
+        await act(async () => (answers[1]!({ ...NEW_FOLDER, folder: "~/New" }), answers[0]!({ ...NEW_FOLDER, folder: "~/Old" })));
         expect(within(dialog()).getByText("~/New")).toBeTruthy();
-        await pick(/Juste écouter/);
         await act(() => router.navigate("/local/projects/p1?version=v2&restore=version"));
         expect(within(dialog()).queryByText("~/New")).toBeNull();
-        expect(picks()[0]).toEqual(["Continuer sur le mix original", true]);
+        expect(button("Restaurer")!.hasAttribute("disabled")).toBe(true);
     });
 
     it("says that one is going on already, and doesn't open at its end", async () => {
@@ -361,18 +374,18 @@ describe("branches", () => {
         expect(where()).toBe("/local/projects/p1");
     });
 
-    it("starts a new one in a new folder from a version no file here goes on with", async () => {
+    it("starts a new one from a version no file here goes on with", async () => {
         const { where } = await open("/local/projects/p1?version=v1");
         await newBranch();
         expect(where()).toBe("/local/projects/p1?version=v1&restore=new_branch");
-        expect((within(dialog()).getByRole("radio", { name: /nouvelle variante/ }) as HTMLInputElement).checked).toBe(true);
+        expect(field().value).toBe("variante");
         await click("Annuler");
         // Nor from the last one, once the user stopped the project.
         shown = { ...shown, files: [file({ isStopped: true })] };
         await act(async () => change());
         await click(/^V2 de Mix original/);
         await newBranch();
-        expect((within(dialog()).getByRole("radio", { name: /nouvelle variante/ }) as HTMLInputElement).checked).toBe(true);
+        expect(field().value).toBe("variante");
     });
 
     it("can't start one from a version that isn't on StemHub yet", async () => {
@@ -383,7 +396,7 @@ describe("branches", () => {
         expect(document.getElementById(button("Nouvelle variante")!.getAttribute("aria-describedby")!)!.textContent).toBe("Une fois V3 sur StemHub.");
     });
 
-    it("switches to another one in a folder of its own", async () => {
+    it("switches to another one in the same file", async () => {
         const { where } = await open();
         expect(button(/^Passer sur/)).toBeNull();
         await click("Variante : Mix original");
@@ -393,10 +406,9 @@ describe("branches", () => {
         expect(where()).toBe("/local/projects/p1?branch=ideas&restore=switch");
         expect(within(dialog()).getByRole("heading", { name: "Passer sur ideas" })).toBeTruthy();
         expect(within(dialog()).getByText("V1 · Vocal chops · Night Drive")).toBeTruthy();
-        expect(within(dialog()).queryByRole("radio")).toBeNull();
         expect(document.activeElement).toBe(button("Changer de variante"));
         await click("Changer de variante");
-        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", projectId: "p1", versionId: "i1", number: 1, then: { kind: "continue", branchId: "ideas" }, isOpened: true });
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", projectId: "p1", versionId: "i1", number: 1, then: { kind: "continue", branchId: "ideas" }, file: "/Music/Song.flp", isOpened: true });
         expect(where()).toBe("/local/projects/p1?branch=ideas");
         // Here by now.
         shown = { ...shown, files: [onIdeas(), file()] };
@@ -412,7 +424,7 @@ describe("branches", () => {
         await open("/local/projects/p1?branch=louder");
         await click("Passer sur louder");
         await click("Changer de variante");
-        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...{ projectId: "p1", versionId: "v1", number: 1 }, then: { kind: "continue", branchId: "louder" }, isOpened: true });
+        expect(doIt).toHaveBeenLastCalledWith({ type: "restore_version", ...{ projectId: "p1", versionId: "v1", number: 1 }, then: { kind: "continue", branchId: "louder" }, file: "/Music/Song.flp", isOpened: true });
     });
 
     it("can't switch to one that starts from nothing", async () => {

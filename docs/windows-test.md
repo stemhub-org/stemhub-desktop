@@ -27,7 +27,11 @@ Time it: under 10 minutes for someone who has never seen StemHub.
 
 ## 3. Restore
 
-- [ ] "Restore this version" makes a new folder, and FL opens it with every sample, once the originals have been moved away
+- [ ] "Restaurer cette version" on V1, then on the last one: the same `.flp` becomes each, no folder is added, and FL opens it with every sample
+- [ ] The same with the project open in FL: the file changes, or the app says to close it; FL still shows the old one until it is opened again
+- [ ] Offline, after a save: the restore is refused and the file hasn't changed
+- [ ] Save after restoring V1: a new variante starts, and the later versions are still on the first one
+- [ ] With the project's folder moved away: it goes in a new folder, and FL opens it with every sample
 - [ ] The same with two samples of the same name from two folders
 - [ ] The same with a sample in FPC, one in Slicex and one in DirectWave
 - [ ] A version saved on a Mac opens with its samples, and the other way round

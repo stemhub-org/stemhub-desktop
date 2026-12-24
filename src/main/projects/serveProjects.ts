@@ -15,12 +15,11 @@ const branchName = z.string().max(MAX_BRANCH_NAME_LENGTH).transform(branchNameFr
 const thenSchema: z.ZodType<RestoreThen> = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("continue"), branchId: z.guid() }),
     z.object({ kind: z.literal("new_branch"), name: branchName }),
-    z.object({ kind: z.literal("listen") }),
 ]);
 const requestedSchema = z.object({ projectId, versionId, number: z.int().positive().nullable() });
 const actionSchema: z.ZodType<ProjectAction> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("open"), file }),
-    requestedSchema.extend({ type: z.literal("restore_version"), then: thenSchema, isOpened: z.boolean() }),
+    requestedSchema.extend({ type: z.literal("restore_version"), then: thenSchema, file: file.nullable(), isOpened: z.boolean() }),
     z.object({ type: z.literal("new_branch"), file, versionId, name: branchName }),
     z.object({ type: z.literal("replace_main"), projectId, branchId: z.guid(), versionId, mainId: z.guid(), mainVersionId: versionId.nullable() }),
     z.object({ type: z.literal("delete_branch"), projectId, branchId: z.guid() }),

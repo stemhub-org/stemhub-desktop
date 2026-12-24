@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DAWS, dawFor, openProject, projectExtensions } from ".";
 
@@ -29,7 +29,7 @@ describe("the DAWs", () => {
     });
 
     it("are named nowhere else in the app core", () => {
-        const files = readdirSync(MAIN, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.startsWith(`daws${sep}`));
+        const files = readdirSync(MAIN, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !basename(file).startsWith("test") && !file.startsWith(`daws${sep}`));
         expect(files.length).toBeGreaterThan(5);
         const naming = files.filter((file) => /fl.?studio|ableton|\.flp|\.als\b|image-line/i.test(readFileSync(join(MAIN, file), "utf8")));
         expect(naming.map((file) => relative(".", file))).toEqual([]);

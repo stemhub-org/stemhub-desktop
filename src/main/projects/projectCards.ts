@@ -61,14 +61,17 @@ function strangerCard({ file, state, candidates, problem }: PendingFile): Card {
     };
 }
 
+/** The file the user works on: the last one saved or restored of those there. null: none is. */
+export function fileWorkedOn(copies: readonly WorkingCopy[], isThere: (copy: WorkingCopy) => boolean): WorkingCopy | null {
+    const present = copies.filter((copy) => !copy.listen_only && isThere(copy));
+    return present.find(isFollowed) ?? present[0] ?? null;
+}
+
 /** The file the user works on, then the versions brought back beside it. The project's other files, such as "Song" once "Song_2" is there, have no card. */
 function cardsOf(copies: readonly WorkingCopy[], known: Known): readonly Card[] {
     // Those just to listen to never stand for the project, unless there is nothing else.
-    const working = copies.filter((copy) => !copy.listen_only);
-    const present = (working.length > 0 ? working : copies).filter(isThere(known));
+    const main = fileWorkedOn(copies, isThere(known)) ?? copies.find((copy) => !copy.listen_only) ?? copies.find(isThere(known)) ?? copies[0]!;
     const isRestored = ({ file }: WorkingCopy) => known.presence.get(file)?.isRestored === true;
-    const followed = present.filter(isFollowed);
-    const main = followed.find((copy) => holdsLast(copy, known)) ?? followed.find((copy) => !isRestored(copy)) ?? followed[0] ?? present.find((copy) => !isRestored(copy)) ?? present[0] ?? working[0] ?? copies[0]!;
     const others = copies.filter((copy) => copy !== main && isThere(known)(copy) && (copy.listen_only || isRestored(copy)));
     const { project_id: projectId } = main;
     const card = (copy: WorkingCopy, id: string, state: ProjectState): Card => ({
@@ -90,10 +93,6 @@ function headFor({ branch_id }: WorkingCopy, { server }: Known): Head | null {
     const head = server?.heads.get(branch_id);
     return head && head !== "gone" ? head : null;
 }
-
-/** Whether this file has the last version of its branch, sent or not. */
-const holdsLast = (copy: WorkingCopy, known: Known): boolean =>
-    copy.version_id !== null && (headFor(copy, known)?.versionId === copy.version_id || queuedAs(known, copy.version_id) !== undefined);
 
 function versionOf(copy: WorkingCopy, known: Known): Card["version"] {
     if (copy.version_id === null) return null;
