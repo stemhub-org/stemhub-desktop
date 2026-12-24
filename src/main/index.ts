@@ -274,6 +274,8 @@ function startCore(session: Session): void {
             lastSave?.saved(saved);
             box?.saved(saved);
         },
+        onAutoSaving: (saving) => box?.saving(saving),
+        onNotAutoSaved: (versionId, problem) => box?.notSaved(versionId, problem),
         onDescribed: (versionId, message) => lastSave?.described(versionId, message),
         onSent: (sent) => {
             lastSave?.sent(sent);

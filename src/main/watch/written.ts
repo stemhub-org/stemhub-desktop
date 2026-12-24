@@ -14,8 +14,9 @@ export interface Patience {
 }
 
 /** Resolves once the file stays the same: null if it is gone, empty or can't be opened.
- * `wasTouched` says whether the system signalled the file since the last call. */
-export async function whenWritten(file: string, wasTouched: () => boolean, patience: Patience, signal: AbortSignal): Promise<FileState | null> {
+ * `wasTouched` says whether the system signalled the file since the last call.
+ * `onPaused` is told each time it was the same twice in a row: most likely written, but not surely. */
+export async function whenWritten(file: string, wasTouched: () => boolean, patience: Patience, signal: AbortSignal, onPaused?: (state: FileState) => void): Promise<FileState | null> {
     let last: string | null = null;
     // Not the clock's time, which can be set back.
     let quietSince = performance.now();
@@ -25,6 +26,7 @@ export async function whenWritten(file: string, wasTouched: () => boolean, patie
         const now = performance.now();
         const id = typeof state === "string" ? state : state.id;
         if (wasTouched() || id !== last) quietSince = now;
+        else if (typeof state !== "string") onPaused?.(state);
         last = id;
         // Windows: the DAW, an antivirus or a sync program still holds it.
         if (state !== "locked") openedAt = now;

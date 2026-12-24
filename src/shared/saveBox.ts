@@ -24,6 +24,10 @@ export interface SavedVersion {
     asked: number | null;
     /** The DAW that keeps the keyboard. Only the first time the box shows, to tell the user how it works. */
     keptBy?: string;
+    /** It is still being made: a message given meanwhile is added once it is there. */
+    isSaving?: boolean;
+    /** Why it couldn't be made. */
+    problem?: string;
 }
 
 export interface SaveBoxBridge {
@@ -31,7 +35,7 @@ export interface SaveBoxBridge {
     read(): Promise<SavedVersion | null>;
     /** Gives what stops listening. */
     onShow(listener: (version: SavedVersion) => void): () => void;
-    /** Gives what went wrong, or null. */
+    /** Gives what went wrong, or null. Waits for the version if it is still being made. */
     addMessage(versionId: string, message: string): Promise<string | null>;
     /** The box's height, in pixels. */
     resize(height: number): void;
